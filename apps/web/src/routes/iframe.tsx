@@ -1,6 +1,6 @@
 import { createFileRoute, useLocation } from '@tanstack/react-router';
 import { type QueryClient } from '@tanstack/react-query';
-import { DefaultPageSize, MaxRequestPageSize, parseURLSearch } from '@animegarden/client';
+import { MaxResourcesLimit, parseURLSearch } from '@animegarden/client';
 
 import Page from '~/pages/iframe/route';
 import { buildIframePageHead } from '~/pages/iframe/seo';
@@ -22,10 +22,7 @@ export const loader = async ({
   const limit = Number(url.searchParams.get('limit'));
   const requestedFilter = {
     ...parsed.filter,
-    limit:
-      Number.isSafeInteger(limit) && limit > 0 && limit <= MaxRequestPageSize
-        ? limit
-        : DefaultPageSize
+    limit: Number.isSafeInteger(limit) && limit > 0 && limit <= MaxResourcesLimit ? limit : 100
   } satisfies ResourcePreviewInput;
 
   const [data, subjectResponses] = await Promise.all([

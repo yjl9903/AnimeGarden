@@ -67,7 +67,7 @@ describe('imperative queries honor business staleTime', () => {
     fetchResourcesFn.mockResolvedValue({
       ok: true,
       resources: [],
-      pagination: { page: 1, pageSize: 100, complete: true },
+      pagination: { anchor: 1, limit: 30, nextCursor: null, complete: true },
       timestamp: new Date(anchor),
       filter: {}
     });

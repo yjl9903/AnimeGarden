@@ -2,6 +2,7 @@ import {
   infiniteQueryOptions,
   mutationOptions,
   queryOptions,
+  replaceEqualDeep,
   useSuspenseInfiniteQuery,
   type InfiniteData,
   type QueryClient
@@ -9,23 +10,21 @@ import {
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 
 import {
-  DefaultPageSize,
+  DefaultResourcesLimit,
   stringifyURLSearch,
   type Collection,
   type FilterOptions,
-  type PaginationOptions,
+  type CursorOptions,
   type PresetOptions
 } from '@animegarden/client';
 
+import { encodeResourcesCursor } from '@animegarden/shared';
 import { ResponseStaleTime } from '~/utils/response';
 import { track, type TrackPayload } from '~/utils/umami';
 
 import * as backend from './proxy';
 
 // MARK: Types
-
-/** Inclusive createdAt boundary plus resources already fetched at that instant. */
-type ResourceCursor = { before: number; ids: number[] };
 
 /** Preserve the SDK's mutually exclusive singular and plural filter options. */
 type WithSubjectNames<T> = T extends unknown ? Omit<T, 'subject' | 'subjects'> : never;
@@ -37,8 +36,8 @@ type ResourceFilter = WithSubjectNames<FilterOptions> &
     subjects?: Array<number | string>;
   };
 
-/** Preserve the existing server function contract for proxy and Markdown callers. */
-export type ResourcesQueryInput = ResourceFilter & PaginationOptions;
+/** The proxy and Markdown callers accept the native API cursor. */
+export type ResourcesQueryInput = ResourceFilter & CursorOptions;
 
 /** Static previews can request different row counts for the same filters. */
 export type ResourcePreviewInput = ResourceFilter & { limit?: number };
@@ -56,9 +55,9 @@ type ResourcesQueryOptions = { timeout?: number };
 /** Resource batch returned by the proxy, including unsuccessful response payloads. */
 type ResourceResponse = Awaited<ReturnType<typeof backend.fetchResourcesFn>>;
 
-// MARK: Provider status
+// MARK: Resource version
 
-/** Keep provider status scoped to the current router, including during SSR. */
+/** Status polling and resource responses share one per-QueryClient version cache. */
 export const timestampQueryKey = ['api', 'timestamp'] as const;
 
 type TimestampResponse = Awaited<ReturnType<typeof backend.fetchTimestampFn>>;
@@ -80,6 +79,8 @@ export function timestampQueryOptions() {
     queryFn: async ({ client, signal }) => {
       const data = await backend.fetchTimestampFn({ signal });
       if (data.ok) {
+        updateCurrentResourceAnchor(client, data.timestamp?.getTime());
+
         // Do not interrupt an in-flight query or reset fresh lists just because the version advanced.
         if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
           void client
@@ -104,15 +105,19 @@ export function timestampQueryOptions() {
       if (!data.ok && previous?.timestamp) {
         throw new Error(data.error?.message ?? 'Failed fetching timestamp');
       }
-      return data;
+      return { ...data, timestamp: previous?.timestamp };
     },
-    // A cached status response must not roll back the displayed provider timestamp.
+    // Merge at cache commit too: a resource response can advance the version while polling settles.
     structuralSharing: (previous, next) => {
       const current = previous as TimestampResponse | undefined;
       const incoming = next as TimestampResponse;
-      return current?.timestamp && incoming.timestamp && current.timestamp > incoming.timestamp
-        ? current
-        : incoming;
+      if (
+        current?.timestamp &&
+        (!incoming.timestamp || incoming.timestamp.getTime() < current.timestamp.getTime())
+      ) {
+        return { ...incoming, timestamp: current.timestamp };
+      }
+      return incoming;
     },
     gcTime: Infinity,
     staleTime: ResponseStaleTime.List,
@@ -122,59 +127,44 @@ export function timestampQueryOptions() {
   });
 }
 
+/** Reads the known version without fetching; undefined means no version has been learned yet. */
+export function getCurrentResourceAnchor(queryClient: QueryClient) {
+  return queryClient.getQueryData<TimestampResponse>(timestampQueryKey)?.timestamp?.getTime();
+}
+
+/**
+ * Advances the known version monotonically and keeps it for the QueryClient's lifetime.
+ * Callers supply actual query anchors or successful status timestamps; invalid values are ignored.
+ */
+export function updateCurrentResourceAnchor(queryClient: QueryClient, timestamp?: number) {
+  if (
+    timestamp === undefined ||
+    !Number.isSafeInteger(timestamp) ||
+    Number.isNaN(new Date(timestamp).getTime())
+  ) {
+    return;
+  }
+
+  queryClient.setQueryDefaults(timestampQueryKey, { gcTime: Infinity });
+
+  // Learning an anchor is not a status refresh; do not postpone the side-channel freshness check.
+  const updatedAt = queryClient.getQueryState(timestampQueryKey)?.dataUpdatedAt ?? 0;
+  queryClient.setQueryData<TimestampResponse>(
+    timestampQueryKey,
+    (current) =>
+      current?.timestamp && current.timestamp.getTime() >= timestamp
+        ? current
+        : { ok: true, timestamp: new Date(timestamp) },
+    { updatedAt }
+  );
+}
+
 // MARK: Resource queries
-
-/** The API includes the boundary time. Carry only IDs already fetched at that instant. */
-function nextResourceCursor(
-  data: ResourceResponse,
-  previous?: ResourceCursor
-): ResourceCursor | undefined {
-  if (!data.ok || data.pagination.complete) return;
-  const last = data.resources.at(-1);
-  // The API cannot seek by ID if an entire window shares a timestamp.
-  if (!last) return previous && { before: previous.before - 1, ids: [] };
-
-  const before = last.createdAt.getTime();
-  const ids = previous?.before === before ? [...previous.ids] : [];
-  for (const row of data.resources) {
-    if (row.createdAt.getTime() === before) ids.push(row.id);
-  }
-  return { before, ids };
-}
-
-/** Fetch one API window. Only static previews truncate it before caching. */
-async function readResourceWindow(
-  filter: ResourceFilter,
-  limit: number | undefined,
-  cursor: ResourceCursor | undefined,
-  timeout: number | undefined,
-  signal: AbortSignal
-): Promise<ResourceResponse> {
-  const request = cursor ? { ...filter, before: new Date(cursor.before) } : filter;
-  const data = await backend.fetchResourcesFn({ data: { filter: request, timeout }, signal });
-  if (!data.ok) return data;
-
-  const rows = data.resources;
-  if (cursor && rows.some((row) => row.createdAt.getTime() > cursor.before)) {
-    throw new Error('Upstream ignored the resource cursor.');
-  }
-  const seen = cursor && new Set(cursor.ids);
-  const available = seen ? rows.filter((row) => !seen.has(row.id)) : rows;
-  // A complete upstream response can still contain more rows than this UI batch.
-  const complete =
-    !rows.length ||
-    (data.pagination.complete && (limit === undefined || available.length <= limit));
-  return {
-    ...data,
-    resources: limit === undefined ? available : available.slice(0, limit),
-    pagination: { ...data.pagination, complete }
-  };
-}
 
 /**
  * Builds a single-batch query for previews and static resource displays.
  * Initial failures remain response payloads; refresh failures throw to retain successful cached
- * data. The legacy list timestamp is the request time, not a provider version.
+ * data, and older anchors never replace a newer cached batch.
  */
 export function resourcesQueryOptions(
   filter: ResourcePreviewInput = {},
@@ -185,36 +175,43 @@ export function resourcesQueryOptions(
   return queryOptions({
     queryKey,
     queryFn: async ({ client, signal }) => {
-      const { limit = DefaultPageSize, ...request } = filter;
-      let data = await readResourceWindow(request, limit, undefined, options.timeout, signal);
-      // Static overviews (Subject and large embeds) can span multiple API windows.
-      if (data.ok && limit > DefaultPageSize) {
-        let cursor = nextResourceCursor(data);
-        while (cursor && data.resources.length < limit) {
-          const more = await readResourceWindow(
-            data.filter,
-            limit - data.resources.length,
-            cursor,
-            options.timeout,
-            signal
-          );
-          if (!more.ok) {
-            data = more;
-            break;
-          }
-          data.resources.push(...more.resources);
-          data.pagination = more.pagination;
-          cursor = nextResourceCursor(more, cursor);
-        }
+      const data = await fetchResourceBatch(client, filter, signal, options);
+
+      const previous = client.getQueryData<ResourceResponse>(queryKey);
+      if (previous?.ok) {
+        if (!data.ok) throw new Error(data.error?.message ?? 'Failed to load resources.');
+        if (data.pagination.anchor < previous.pagination.anchor) return previous;
       }
-      if (!data.ok && client.getQueryData<ResourceResponse>(queryKey)?.ok) {
-        throw new Error(data.error?.message ?? 'Failed to load resources.');
-      }
+
       return data;
     },
     retry: false,
     staleTime: ResponseStaleTime.List
   });
+}
+
+/**
+ * Fetches a batch using an explicit cursor, or the version known at dispatch when none is supplied.
+ * Without a known version, the server chooses the anchor. Successful batches advance the known
+ * version; this helper never probes the version first or issues a catch-up query afterward.
+ */
+async function fetchResourceBatch(
+  client: QueryClient,
+  filter: ResourcesQueryInput,
+  signal: AbortSignal,
+  options: ResourcesQueryOptions
+) {
+  const anchor = getCurrentResourceAnchor(client);
+  const cursor =
+    filter.cursor ?? (anchor === undefined ? undefined : encodeResourcesCursor({ anchor }));
+  const data = await backend.fetchResourcesFn({
+    data: { filter: { ...filter, cursor }, timeout: options.timeout },
+    signal
+  });
+  if (data.ok) {
+    updateCurrentResourceAnchor(client, data.pagination.anchor);
+  }
+  return data;
 }
 
 /** Let navigation reuse a successful preview if refreshing that same filter and limit fails. */
@@ -237,24 +234,10 @@ export async function loadResourcePreview(
 // MARK: Resource lists
 
 /** All infinite lists use the same display size, independent of URL and cache identity. */
-const resourceBatchSize = 30;
+const resourceBatchSize = DefaultResourcesLimit;
 
-/** A display batch retains the rest of its API window and the cursor after that whole window. */
-type ResourceBatch = ResourceResponse & {
-  buffered?: ResourceResponse['resources'];
-  nextCursor?: ResourceCursor;
-};
-
-/** An undefined page parameter always requests the latest first batch. */
-export type ResourcePages = InfiniteData<ResourceBatch>;
-
-/** Serve complete local batches and the final short tail without another API call. */
-function nextResourceBatch(page: ResourceBatch): ResourceCursor | 'buffer' | undefined {
-  if (page.buffered?.length && (page.buffered.length >= resourceBatchSize || !page.nextCursor)) {
-    return 'buffer';
-  }
-  return page.nextCursor;
-}
+/** Native infinite-query data; an undefined page parameter always requests the latest first batch. */
+export type ResourcePages = InfiniteData<ResourceResponse>;
 
 type AppendSource = TrackPayload<'resources.list.append'>['source'];
 
@@ -290,7 +273,7 @@ export function useResourceList(filter: ResourceFilter) {
       return;
     }
 
-    // Exclude pagination state and empty windows skipped at a tied timestamp.
+    // Report the original filters and count only batches that added visible rows.
     const search = stringifyURLSearch({ ...data.filter, before: undefined }).toString();
     track('resources.list.append', {
       source: request.source,
@@ -311,12 +294,21 @@ export function useResourceList(filter: ResourceFilter) {
 
 /**
  * Loads a list for navigation using its normal freshness policy.
+ * A newer known version makes the cached list immediately stale, without awaiting a version probe.
  * Failed refreshes may still complete navigation with successful cached pages; Query retains the error.
  */
 export async function loadResourceList(client: QueryClient, filter: ResourceFilter) {
   const options = resourcesListQueryOptions(filter);
+  const previous = client.getQueryData<ResourcePages>(options.queryKey);
+  const anchor = previous?.pages[0]?.pagination?.anchor;
+  const known = getCurrentResourceAnchor(client);
+
   try {
-    return await client.infiniteQuery(options);
+    return await client.infiniteQuery({
+      ...options,
+      staleTime:
+        anchor !== undefined && known !== undefined && anchor < known ? 0 : ResponseStaleTime.List
+    });
   } catch (error) {
     // Read the current cache without clearing the refresh error or marking stale data as fresh.
     const cached = client.getQueryData(options.queryKey);
@@ -340,46 +332,50 @@ export function resourcesListQueryOptions(
       queryKey,
       refetchOnWindowFocus: (query) => canRefreshList(query.state),
       refetchOnReconnect: (query) => canRefreshList(query.state),
-      initialPageParam: undefined as ReturnType<typeof nextResourceBatch>,
-      getNextPageParam: nextResourceBatch,
-      queryFn: async ({ client, signal, pageParam }): Promise<ResourceBatch> => {
-        const pages = client.getQueryData<ResourcePages>(queryKey)?.pages;
-        const first = pages?.[0];
-        // A first-batch refresh must never inherit rows from the previous list.
-        const previous = pageParam ? pages?.at(-1) : undefined;
-        let rows = previous?.buffered ?? [];
-        let data: ResourceResponse;
-        let nextCursor: ResourceCursor | undefined;
-        if (pageParam === 'buffer') {
-          if (!previous?.ok) throw new Error('Missing cached resource batch.');
-          data = previous;
-          nextCursor = previous.nextCursor;
-        } else {
-          data = await readResourceWindow(
-            pageParam && first?.filter ? first.filter : filter,
-            undefined,
-            pageParam,
-            options.timeout,
-            signal
-          );
-          if (!data.ok) {
-            if (pageParam || first?.ok)
-              throw new Error(data.error?.message ?? 'Failed to load resources.');
-            return data;
-          }
-          // Advance past all fetched rows, including those reserved for later scrolls.
-          nextCursor = nextResourceCursor(data, pageParam);
-          rows = rows.length ? rows.concat(data.resources) : data.resources;
+      initialPageParam: undefined as string | undefined,
+      getNextPageParam: (lastPage: ResourceResponse) =>
+        lastPage.pagination?.nextCursor ?? undefined,
+      queryFn: async ({ client, signal, pageParam }) => {
+        const first = client.getQueryData<ResourcePages>(queryKey)?.pages[0];
+        // Continue the server-resolved filter, not a name that could resolve differently later.
+        const batchFilter = pageParam && first?.filter ? first.filter : filter;
+        const limit = pageParam
+          ? (first?.pagination?.limit ?? resourceBatchSize)
+          : resourceBatchSize;
+        const data = await fetchResourceBatch(
+          client,
+          { ...batchFilter, limit, cursor: pageParam },
+          signal,
+          options
+        );
+        // Initial failures remain loader data; later failures retain the successful cached pages.
+        if (!data.ok && (pageParam !== undefined || first?.ok)) {
+          throw new Error(data.error?.message ?? 'Failed to load resources.');
         }
-
-        const buffered = rows.slice(resourceBatchSize);
-        return {
-          ...data,
-          resources: rows.slice(0, resourceBatchSize),
-          buffered,
-          nextCursor,
-          pagination: { ...data.pagination, complete: !buffered.length && !nextCursor }
-        };
+        if (data.ok && pageParam !== undefined) {
+          if (data.pagination.anchor !== first?.pagination?.anchor) {
+            throw new Error('Resource anchor changed between batches.');
+          }
+          if (data.pagination.nextCursor === pageParam) {
+            throw new Error('Resource cursor did not advance.');
+          }
+        }
+        return data;
+      },
+      structuralSharing: (previous, next) => {
+        const oldData = previous as ResourcePages | undefined;
+        const newData = next as ResourcePages;
+        const oldFirst = oldData?.pages[0];
+        const newFirst = newData.pages[0];
+        // A stale server response must not roll back the displayed list or discard its continuations.
+        if (
+          oldFirst?.ok &&
+          newFirst?.ok &&
+          newFirst.pagination.anchor < oldFirst.pagination.anchor
+        ) {
+          return oldData;
+        }
+        return replaceEqualDeep(previous, next);
       },
       retry: false,
       staleTime: ResponseStaleTime.List
@@ -390,7 +386,7 @@ export function resourcesListQueryOptions(
 
 /** Continuations only append successful batches and never replace the original user filter. */
 export function flattenResourcePages(data: ResourcePages) {
-  const { buffered: _buffered, nextCursor: _cursor, ...first } = data.pages[0]!;
+  const first = data.pages[0]!;
   return {
     ...first,
     resources: data.pages.flatMap((page) => page.resources),
@@ -412,11 +408,19 @@ export function resourceDetailQueryOptions(provider: string, providerId: string)
 
 // MARK: Collections
 
-/** Loads the saved collection with its per-filter previews. */
+/** Fetches a saved collection and advances the known version from its successful result anchors. */
 export function collectionQueryOptions(hash: string) {
   return queryOptions({
     queryKey: ['api', 'collection', hash] as const,
-    queryFn: ({ signal }) => backend.fetchCollectionFn({ data: hash, signal }),
+    queryFn: async ({ client, signal }) => {
+      const data = await backend.fetchCollectionFn({ data: hash, signal });
+      if (data.ok) {
+        for (const result of data.results) {
+          updateCurrentResourceAnchor(client, result.pagination.anchor);
+        }
+      }
+      return data;
+    },
     staleTime: ResponseStaleTime.List
   });
 }

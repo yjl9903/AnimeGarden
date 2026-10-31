@@ -41,11 +41,11 @@ class TestIntersectionObserver {
   }
 }
 
-function batch(anchor: number, id: number, nextCursor: { before: number; ids: number[] } | null) {
+function batch(anchor: number, id: number, nextCursor: string | null) {
   return {
     ok: true,
     resources: [{ id, createdAt: new Date(anchor) }],
-    pagination: { page: 1, pageSize: 100, complete: nextCursor === null },
+    pagination: { anchor, limit: 30, nextCursor, complete: nextCursor === null },
     filter,
     timestamp: new Date(anchor),
     error: undefined
@@ -101,10 +101,10 @@ async function renderList() {
 }
 
 it.each(['scroll', 'manual'] as const)(
-  'tracks one visible append from %s, excluding ties and cache restores',
+  'tracks one visible append from %s, excluding cache restores',
   async (source) => {
     if (source === 'manual') vi.stubGlobal('IntersectionObserver', undefined);
-    const first = batch(A, 1, { before: A, ids: [1] });
+    const first = batch(A, 1, 'next');
     fetchResourcesFn
       .mockResolvedValueOnce({
         ...first,
@@ -113,7 +113,6 @@ it.each(['scroll', 'manual'] as const)(
       .mockResolvedValueOnce({
         ...batch(A, 2, null),
         resources: [
-          ...first.resources,
           { id: 2, createdAt: new Date(A) },
           { id: 3, createdAt: new Date(A - 1) }
         ]
@@ -143,10 +142,17 @@ it.each(['scroll', 'manual'] as const)(
   }
 );
 
-it('counts cached scrolls as visible appends and restores the displayed depth on return', async () => {
+it('counts cursor continuations as visible appends and restores the displayed depth on return', async () => {
   fetchResourcesFn.mockResolvedValueOnce({
-    ...batch(A, 1, null),
-    resources: Array.from({ length: 100 }, (_, id) => ({ id, createdAt: new Date(A - id) }))
+    ...batch(A, 1, 'next'),
+    resources: Array.from({ length: 30 }, (_, id) => ({ id, createdAt: new Date(A - id) }))
+  });
+  fetchResourcesFn.mockResolvedValueOnce({
+    ...batch(A, 31, null),
+    resources: Array.from({ length: 30 }, (_, i) => ({
+      id: i + 30,
+      createdAt: new Date(A - i - 30)
+    }))
   });
   await loadResourceList(client, filter);
   await renderList();
@@ -158,6 +164,11 @@ it('counts cached scrolls as visible appends and restores the displayed depth on
     await new Promise((resolve) => setTimeout(resolve, 10));
   });
   expect(visibleCount()).toBe(60);
+  expect(fetchResourcesFn.mock.calls[1][0].data.filter).toEqual({
+    ...filter,
+    cursor: 'next',
+    limit: 30
+  });
   expect(send).toHaveBeenCalledExactlyOnceWith('resources.list.append', {
     source: 'scroll',
     search: '?type=' + encodeURIComponent('动画'),
@@ -168,17 +179,17 @@ it('counts cached scrolls as visible appends and restores the displayed depth on
   await act(async () => root.render(null));
   await renderList();
   expect(visibleCount()).toBe(60);
-  expect(fetchResourcesFn).toHaveBeenCalledOnce();
+  expect(fetchResourcesFn).toHaveBeenCalledTimes(2);
   expect(send).toHaveBeenCalledOnce();
 });
 
-it('skips an all-duplicate window when counting visible batches', async () => {
+it('skips an empty cursor response when counting visible batches', async () => {
   vi.stubGlobal('IntersectionObserver', undefined);
-  const first = batch(A, 1, { before: A, ids: [1] });
+  const first = batch(A, 1, 'next');
   fetchResourcesFn
     .mockResolvedValueOnce(first)
-    .mockResolvedValueOnce(first)
-    .mockResolvedValueOnce(batch(A - 1, 2, null));
+    .mockResolvedValueOnce({ ...batch(A, 2, 'next-2'), resources: [] })
+    .mockResolvedValueOnce(batch(A, 2, null));
   await loadResourceList(client, filter);
   await renderList();
   const load = () =>
@@ -199,7 +210,7 @@ it('skips an all-duplicate window when counting visible batches', async () => {
 });
 
 it('scrolls to load, pauses on failure, retries and replaces pages on a first-batch refresh', async () => {
-  fetchResourcesFn.mockResolvedValueOnce(batch(A, 1, { before: A, ids: [1] }));
+  fetchResourcesFn.mockResolvedValueOnce(batch(A, 1, 'next'));
   await loadResourceList(client, filter);
   await renderList();
   const rows = () => container.querySelector('[data-testid=rows]')!.textContent;

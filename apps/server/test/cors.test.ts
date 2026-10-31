@@ -113,16 +113,23 @@ describe('API CORS', () => {
   });
 
   it('supports SDK resource validation with only browser-readable response headers', async () => {
+    const timestamp = new Date('2026-01-01T00:00:00.000Z');
     const { hono } = await makeServer(
       {
         initialize: vi.fn(),
         logger: { info: vi.fn(), error: vi.fn() },
         modules: {
+          providers: { timestamp },
           resources: {
             query: {
               find: vi.fn().mockResolvedValue({
                 resources: [],
-                pagination: { page: 1, pageSize: 20, complete: true },
+                pagination: {
+                  anchor: timestamp.getTime(),
+                  limit: 30,
+                  nextCursor: null,
+                  complete: true
+                },
                 filter: {}
               })
             }
@@ -153,7 +160,7 @@ describe('API CORS', () => {
       }
     });
     expect(result.ok).toBe(true);
-    expect(result.timestamp).toBeInstanceOf(Date);
+    expect(result.timestamp).toEqual(timestamp);
 
     const explicit = await hono.request('/missing', {
       headers: { 'X-Request-Id': 'request-id', 'X-Trace-Id': 'trace-id' }

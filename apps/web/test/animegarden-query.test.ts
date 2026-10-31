@@ -1,12 +1,11 @@
 import {
-  dehydrate,
   focusManager,
-  hydrate,
   InfiniteQueryObserver,
   onlineManager,
   QueryClient
 } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { decodeResourcesCursor, encodeResourcesCursor } from '@animegarden/shared';
 
 const { fetchTimestampFn, fetchResourcesFn } = vi.hoisted(() => ({
   fetchTimestampFn: vi.fn(),
@@ -15,19 +14,18 @@ const { fetchTimestampFn, fetchResourcesFn } = vi.hoisted(() => ({
 vi.mock('../src/query/proxy', () => ({ fetchTimestampFn, fetchResourcesFn }));
 
 import {
-  flattenResourcePages,
+  getCurrentResourceAnchor,
   loadResourceList,
   loadResourcePreview,
   resourcesListQueryOptions,
   resourcesQueryOptions,
   timestampQueryKey,
-  timestampQueryOptions
+  timestampQueryOptions,
+  updateCurrentResourceAnchor
 } from '../src/query/animegarden';
 
 const A = Date.parse('2026-07-01');
 const B = A + 1000;
-const next = { before: A, ids: [1] };
-const newer = { before: B, ids: [2] };
 const filter = { types: ['动画'] };
 const options = resourcesListQueryOptions(filter);
 const clients: QueryClient[] = [];
@@ -51,15 +49,14 @@ async function fetchNextResourcePage(
   }
 }
 
-function batch(anchor = A, nextCursor: typeof next | null = null) {
+function batch(anchor = A, nextCursor: string | null = null) {
   return {
     ok: true as const,
-    resources: nextCursor
-      ? [{ id: nextCursor.ids[0], createdAt: new Date(nextCursor.before) }]
-      : [],
-    pagination: { page: 1, pageSize: 100, complete: nextCursor === null },
+    resources: [],
+    pagination: { anchor, limit: 30, nextCursor, complete: nextCursor === null },
     filter: { types: ['动画'] },
-    timestamp: new Date(anchor),
+    // Deliberately newer than the actual query version.
+    timestamp: new Date(B + 1000),
     error: undefined
   };
 }
@@ -72,53 +69,136 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => vi.clearAllMocks());
 afterEach(() => {
   clients.splice(0).forEach((client) => client.clear());
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
-describe('provider status', () => {
-  it('does not confuse a resource request time with a provider update', async () => {
+describe('resource version side channel', () => {
+  it('queries without a cursor when unknown, then uses the actual response anchor', async () => {
     const cache = client();
-    fetchResourcesFn.mockResolvedValueOnce(batch());
+    fetchResourcesFn.mockResolvedValue(batch());
     await cache.query(resourcesQueryOptions(filter));
     expect(fetchTimestampFn).not.toHaveBeenCalled();
-    expect(cache.getQueryData(timestampQueryKey)).toBeUndefined();
-  });
+    expect(fetchResourcesFn).toHaveBeenCalledOnce();
+    expect(fetchResourcesFn.mock.calls[0][0].data.filter.cursor).toBeUndefined();
+    expect(getCurrentResourceAnchor(cache)).toBe(A);
 
-  it('keeps the last successful provider timestamp on errors and stale responses', async () => {
-    const cache = client();
-    fetchTimestampFn
-      .mockResolvedValueOnce({ ok: true, timestamp: new Date(B) })
-      .mockResolvedValueOnce({ ok: false, error: { message: 'offline' } })
-      .mockResolvedValueOnce({ ok: true, timestamp: new Date(A) });
-    const options = { ...timestampQueryOptions(), staleTime: 0 };
-    await cache.query(options);
-    await expect(cache.query(options)).rejects.toThrow('offline');
-    await cache.query(options);
-    expect(cache.getQueryData(options.queryKey)?.timestamp).toEqual(new Date(B));
-  });
-});
-
-/** Simulate the proxy's inclusive time filter without returning any cursor metadata. */
-function mockResourceWindow(times: number[]) {
-  const rows = times.map((time, id) => ({ id, createdAt: new Date(time) }));
-  fetchResourcesFn.mockImplementation(({ data: { filter } }) => {
-    const matches = rows.filter(
-      ({ createdAt }) =>
-        (!filter.before || createdAt <= filter.before) &&
-        (!filter.after || createdAt >= filter.after)
-    );
-    return Promise.resolve({
-      ...batch(),
-      resources: matches.slice(0, 100),
-      pagination: { page: 1, pageSize: 100, complete: matches.length <= 100 },
-      filter
+    await cache.query(resourcesQueryOptions({ ...filter, search: 'other' }));
+    expect(decodeResourcesCursor(fetchResourcesFn.mock.calls[1][0].data.filter.cursor)).toEqual({
+      anchor: A
     });
   });
-}
+
+  it('does not wait for a pending version request or perform a catch-up request', async () => {
+    const cache = client();
+    const status = deferred<{ ok: true; timestamp: Date }>();
+    fetchTimestampFn.mockReturnValue(status.promise);
+    const polling = cache.query(timestampQueryOptions());
+    fetchResourcesFn.mockResolvedValue(batch());
+    await loadResourceList(cache, filter);
+    expect(fetchResourcesFn).toHaveBeenCalledOnce();
+    expect(getCurrentResourceAnchor(cache)).toBe(A);
+    status.resolve({ ok: true, timestamp: new Date(B) });
+    await polling;
+    expect(getCurrentResourceAnchor(cache)).toBe(B);
+    expect(cache.getQueryData(options.queryKey)!.pages[0].pagination!.anchor).toBe(A);
+    expect(fetchResourcesFn).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the version monotonic on failed or stale status responses', async () => {
+    const cache = client();
+    updateCurrentResourceAnchor(cache, B);
+    fetchTimestampFn
+      .mockResolvedValueOnce({ ok: false, timestamp: new Date(B + 1000) })
+      .mockResolvedValueOnce({ ok: true, timestamp: new Date(A) });
+    await expect(cache.query({ ...timestampQueryOptions(), staleTime: 0 })).rejects.toThrow(
+      'Failed fetching timestamp'
+    );
+    await cache.query({ ...timestampQueryOptions(), staleTime: 0 });
+    expect(getCurrentResourceAnchor(cache)).toBe(B);
+    fetchResourcesFn.mockResolvedValue(batch(B));
+    await loadResourceList(cache, filter);
+    expect(decodeResourcesCursor(fetchResourcesFn.mock.calls[0][0].data.filter.cursor)).toEqual({
+      anchor: B
+    });
+  });
+
+  it('accepts an in-flight older response for a new list without regressing the global version', async () => {
+    const cache = client();
+    const response = deferred<ReturnType<typeof batch>>();
+    fetchResourcesFn.mockReturnValue(response.promise);
+    const loading = loadResourceList(cache, filter);
+    updateCurrentResourceAnchor(cache, B);
+    response.resolve(batch(A));
+    expect((await loading).pages[0].pagination!.anchor).toBe(A);
+    expect(getCurrentResourceAnchor(cache)).toBe(B);
+    expect(fetchResourcesFn).toHaveBeenCalledOnce();
+  });
+
+  it('isolates versions between QueryClients (including SSR requests)', () => {
+    const first = client();
+    const second = client();
+    updateCurrentResourceAnchor(first, B);
+    expect(getCurrentResourceAnchor(second)).toBeUndefined();
+  });
+
+  it('stores learned anchors in the status query without postponing status refreshes', async () => {
+    const cache = client();
+    updateCurrentResourceAnchor(cache, A);
+    expect(cache.getQueryData(timestampQueryKey)).toEqual({ ok: true, timestamp: new Date(A) });
+    expect(cache.getQueryState(timestampQueryKey)?.dataUpdatedAt).toBe(0);
+    expect(cache.getQueryCache().getAll()).toHaveLength(1);
+
+    fetchTimestampFn.mockResolvedValueOnce({ ok: true, timestamp: new Date(A) });
+    await cache.query(timestampQueryOptions());
+    expect(fetchTimestampFn).toHaveBeenCalledOnce();
+    const updatedAt = cache.getQueryState(timestampQueryKey)!.dataUpdatedAt;
+    expect(updatedAt).toBeGreaterThan(0);
+    updateCurrentResourceAnchor(cache, B);
+    expect(cache.getQueryData(timestampQueryKey)).toEqual({ ok: true, timestamp: new Date(B) });
+    expect(cache.getQueryState(timestampQueryKey)?.dataUpdatedAt).toBe(updatedAt);
+  });
+
+  it('retains the shared timestamp when a pending poll returns an older version', async () => {
+    const cache = client();
+    const response = deferred<{ ok: true; timestamp: Date }>();
+    fetchTimestampFn.mockReturnValueOnce(response.promise);
+    const polling = cache.query(timestampQueryOptions());
+    updateCurrentResourceAnchor(cache, B);
+    response.resolve({ ok: true, timestamp: new Date(A) });
+    expect((await polling).timestamp?.getTime()).toBe(B);
+    expect(cache.getQueryData(timestampQueryKey)).toEqual({ ok: true, timestamp: new Date(B) });
+  });
+
+  it('keeps an initial status failure as loader data without inventing a version', async () => {
+    const cache = client();
+    fetchTimestampFn.mockResolvedValueOnce({ ok: false, error: { message: 'offline' } });
+    expect(await cache.query(timestampQueryOptions())).toMatchObject({ ok: false });
+    expect(getCurrentResourceAnchor(cache)).toBeUndefined();
+  });
+
+  it('merges versions at cache commit and keeps polling errors alongside the cached version', async () => {
+    const cache = client();
+    fetchTimestampFn.mockResolvedValueOnce({ ok: true, timestamp: new Date(A) });
+    await cache.query(timestampQueryOptions());
+    updateCurrentResourceAnchor(cache, B);
+    // A result prepared before the resource response must not overwrite its newer version.
+    cache.setQueryData(timestampQueryKey, { ok: true, timestamp: new Date(A) });
+    expect(getCurrentResourceAnchor(cache)).toBe(B);
+    const previous = cache.getQueryData(timestampQueryKey);
+
+    fetchTimestampFn.mockResolvedValueOnce({ ok: false, error: { message: 'offline' } });
+    await expect(cache.query({ ...timestampQueryOptions(), staleTime: 0 })).rejects.toThrow(
+      'offline'
+    );
+    expect(cache.getQueryData(timestampQueryKey)).toBe(previous);
+    expect(cache.getQueryState(timestampQueryKey)?.status).toBe('error');
+    expect(getCurrentResourceAnchor(cache)).toBe(B);
+  });
+});
 
 describe('resource preview navigation', () => {
   it('retries a failed refresh and replaces the cached preview on recovery', async () => {
@@ -126,14 +206,14 @@ describe('resource preview navigation', () => {
     const input = { ...filter, limit: 30 };
     const { queryKey } = resourcesQueryOptions(input);
     fetchResourcesFn
-      .mockResolvedValueOnce(batch(A, next))
+      .mockResolvedValueOnce(batch(A, 'next'))
       .mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValueOnce(batch(B, newer));
+      .mockResolvedValueOnce(batch(B, 'newer'));
 
     const initial = await loadResourcePreview(cache, input);
     await cache.invalidateQueries({ queryKey, refetchType: 'none' });
     expect(await loadResourcePreview(cache, input)).toBe(initial);
-    expect((await loadResourcePreview(cache, input)).resources[0].id).toBe(2);
+    expect((await loadResourcePreview(cache, input)).pagination?.anchor).toBe(B);
     expect(cache.getQueryState(queryKey)?.error).toBeNull();
   });
 
@@ -141,7 +221,7 @@ describe('resource preview navigation', () => {
     const cache = client();
     const input = { ...filter, limit: 100 };
     fetchResourcesFn
-      .mockResolvedValueOnce(batch(A, next))
+      .mockResolvedValueOnce(batch(A, 'next'))
       .mockResolvedValueOnce({ ok: false, resources: [], error: { message: 'unavailable' } })
       .mockRejectedValueOnce(new Error('offline'));
 
@@ -152,138 +232,12 @@ describe('resource preview navigation', () => {
   });
 });
 
-describe('client-side resource cursors', () => {
-  it('drains a complete API window locally, including its final short batch', async () => {
-    const cache = client();
-    const bounds = { before: new Date(B), after: new Date(A - 1) };
-    mockResourceWindow([B + 1, B, ...Array(60).fill(A), A - 1, A - 2]);
-    await loadResourceList(cache, bounds);
-    await fetchNextResourcePage(cache, bounds);
-    const result = await fetchNextResourcePage(cache, bounds);
-    const data = flattenResourcePages(result.data!);
-    expect(result.data!.pages.map((page) => page.resources.length)).toEqual([30, 30, 2]);
-    expect(data.resources.map((row) => row.id)).toEqual(
-      Array.from({ length: 62 }, (_, i) => i + 1)
-    );
-    expect(data.filter).toEqual(bounds);
-    expect(result.hasNextPage).toBe(false);
-    expect(fetchResourcesFn).toHaveBeenCalledOnce();
-    expect(fetchResourcesFn.mock.calls[0][0].data.filter).toStrictEqual(bounds);
-  });
-
-  it('hydrates 30 visible rows, uses the buffer through 90, then joins across tied timestamps', async () => {
-    const server = client();
-    const browser = client();
-    const bounds = { before: new Date(B), after: new Date(A - 1) };
-    // Ten of the twenty records at A fall on either side of the API window boundary.
-    mockResourceWindow([
-      B + 1,
-      ...Array.from({ length: 90 }, (_, i) => B - i),
-      ...Array(20).fill(A),
-      ...Array(13).fill(A - 1),
-      A - 2
-    ]);
-    const initial = await loadResourceList(server, bounds);
-    expect(flattenResourcePages(initial).resources).toHaveLength(30);
-    hydrate(browser, dehydrate(server));
-    await loadResourceList(browser, bounds);
-    for (const total of [60, 90, 120, 123]) {
-      const result = await fetchNextResourcePage(browser, bounds);
-      const data = flattenResourcePages(result.data!);
-      expect(fetchResourcesFn).toHaveBeenCalledTimes(total <= 90 ? 1 : 2);
-      expect(data.resources.map((row) => row.id)).toEqual(
-        Array.from({ length: total }, (_, i) => i + 1)
-      );
-      expect(data.filter).toEqual(bounds);
-      expect(result.hasNextPage).toBe(total < 123);
-      expect(data.pagination?.complete).toBe(total === 123);
-    }
-    expect(fetchResourcesFn.mock.calls.map(([call]) => call.data.filter)).toStrictEqual([
-      bounds,
-      { ...bounds, before: new Date(A) }
-    ]);
-  });
-
-  it('retains the buffered tail after a failed continuation until retry succeeds', async () => {
-    const cache = client();
-    mockResourceWindow(Array.from({ length: 130 }, (_, i) => A - i));
-    await loadResourceList(cache, filter);
-    await fetchNextResourcePage(cache, filter);
-    await fetchNextResourcePage(cache, filter);
-    fetchResourcesFn.mockResolvedValueOnce({ ok: false, error: { message: 'offline' } });
-    const failed = await fetchNextResourcePage(cache, filter);
-    expect(failed.isFetchNextPageError).toBe(true);
-    expect(flattenResourcePages(failed.data!).resources).toHaveLength(90);
-    const retry = await fetchNextResourcePage(cache, filter);
-    expect(flattenResourcePages(retry.data!).resources.map((row) => row.id)).toEqual(
-      Array.from({ length: 120 }, (_, i) => i)
-    );
-    expect(fetchResourcesFn.mock.calls.map(([call]) => call.data.filter.before)).toEqual([
-      undefined,
-      new Date(A - 99),
-      new Date(A - 99)
-    ]);
-  });
-
-  it('discards buffered rows when refreshing the first batch', async () => {
-    const cache = client();
-    mockResourceWindow(Array.from({ length: 100 }, (_, i) => A - i));
-    await loadResourceList(cache, filter);
-    await fetchNextResourcePage(cache, filter);
-    mockResourceWindow([B]);
-    const refreshed = await cache.infiniteQuery({ ...options, staleTime: 0 });
-    const data = flattenResourcePages(refreshed);
-    expect(data.resources.map((row) => row.createdAt)).toEqual([new Date(B)]);
-    expect(data.pagination?.complete).toBe(true);
-    expect(fetchResourcesFn).toHaveBeenCalledTimes(2);
-  });
-
-  it('keeps a 30-row preview static while the same filter can scroll to the end', async () => {
-    const cache = client();
-    mockResourceWindow(Array.from({ length: 63 }, (_, i) => A - i));
-    const previewOptions = resourcesQueryOptions({ ...filter, limit: 30 });
-    const preview = await cache.query(previewOptions);
-    expect(preview.resources).toHaveLength(30);
-    expect(preview.pagination?.complete).toBe(false);
-    await loadResourceList(cache, filter);
-    await fetchNextResourcePage(cache, filter);
-    const result = await fetchNextResourcePage(cache, filter);
-    expect(flattenResourcePages(result.data!).resources.map((row) => row.id)).toEqual(
-      Array.from({ length: 63 }, (_, i) => i)
-    );
-    expect(result.hasNextPage).toBe(false);
-    expect(cache.getQueryData(previewOptions.queryKey)?.resources).toHaveLength(30);
-  });
-
-  it('fills large static previews even when a full window has the same timestamp', async () => {
-    const cache = client();
-    mockResourceWindow([...Array(100).fill(A), A - 1, A - 2]);
-    const data = await cache.query(resourcesQueryOptions({ subject: 42, limit: 1000 }));
-    expect(data.resources).toHaveLength(102);
-    expect(data.pagination?.complete).toBe(true);
-    expect(fetchResourcesFn.mock.calls.map(([call]) => call.data.filter)).toStrictEqual([
-      { subject: 42 },
-      { subject: 42, before: new Date(A) },
-      { subject: 42, before: new Date(A - 1) }
-    ]);
-  });
-
-  it('rejects an ignored boundary without appending repeated records', async () => {
-    const cache = client();
-    fetchResourcesFn.mockResolvedValueOnce(batch(A, next)).mockResolvedValueOnce(batch(B, newer));
-    await loadResourceList(cache, filter);
-    const result = await fetchNextResourcePage(cache, filter);
-    expect(result.isFetchNextPageError).toBe(true);
-    expect(result.data!.pages).toHaveLength(1);
-  });
-});
-
 describe('resource list refresh and continuation', () => {
   it.each(['mount', 'focus', 'reconnect', 'invalidate', 'poll'])(
     'refreshes only the first batch on %s, then continues through the new cursor',
     async (trigger) => {
       const cache = client();
-      fetchResourcesFn.mockResolvedValueOnce(batch(A, next)).mockResolvedValueOnce(batch(A));
+      fetchResourcesFn.mockResolvedValueOnce(batch(A, 'next-A')).mockResolvedValueOnce(batch(A));
       await loadResourceList(cache, filter);
       await fetchNextResourcePage(cache, filter);
       const before = cache.getQueryData(options.queryKey);
@@ -299,6 +253,7 @@ describe('resource list refresh and continuation', () => {
           observer.setOptions(resourcesListQueryOptions(filter));
         }
         await cache.invalidateQueries({ queryKey: options.queryKey, refetchType: 'none' });
+        updateCurrentResourceAnchor(cache, B);
         const response = deferred<ReturnType<typeof batch>>();
         fetchResourcesFn.mockReturnValueOnce(response.promise);
 
@@ -319,8 +274,12 @@ describe('resource list refresh and continuation', () => {
 
         await vi.waitFor(() => expect(fetchResourcesFn).toHaveBeenCalledTimes(3));
         expect(cache.getQueryData(options.queryKey)).toBe(before);
-        expect(fetchResourcesFn.mock.calls[2][0].data.filter).toEqual({ types: ['动画'] });
-        response.resolve(batch(B, newer));
+        expect(decodeResourcesCursor(fetchResourcesFn.mock.calls[2][0].data.filter.cursor)).toEqual(
+          {
+            anchor: B
+          }
+        );
+        response.resolve(batch(B, 'next-B'));
         await vi.waitFor(() => expect(observer.getCurrentResult().isFetching).toBe(false));
         expect(cache.getQueryData(options.queryKey)?.pages).toHaveLength(1);
         expect(cache.getQueryData(options.queryKey)?.pageParams).toEqual([undefined]);
@@ -328,12 +287,16 @@ describe('resource list refresh and continuation', () => {
 
         fetchResourcesFn.mockResolvedValueOnce(batch(B));
         await observer.fetchNextPage({ cancelRefetch: false });
-        expect(fetchResourcesFn.mock.calls[3][0].data.filter).toEqual({
-          types: ['动画'],
-          before: new Date(B)
-        });
+        expect(fetchResourcesFn.mock.calls[3][0].data.filter.cursor).toBe('next-B');
         expect(cache.getQueryData(options.queryKey)?.pages).toHaveLength(2);
-        expect(cache.getQueryData(options.queryKey)?.pageParams).toEqual([undefined, newer]);
+        expect(cache.getQueryData(options.queryKey)?.pageParams).toEqual([undefined, 'next-B']);
+        expect(
+          cache
+            .getQueryCache()
+            .getAll()
+            .map((query) => query.queryKey)
+        ).toEqual(expect.arrayContaining([options.queryKey, timestampQueryKey]));
+        expect(cache.getQueryCache().getAll()).toHaveLength(2);
       } finally {
         unsubscribe();
         cache.unmount();
@@ -343,8 +306,9 @@ describe('resource list refresh and continuation', () => {
     }
   );
 
-  it('keeps a first-batch error as loader data', async () => {
+  it('keeps a first-batch error as loader data even when the request has an anchor-only cursor', async () => {
     const cache = client();
+    updateCurrentResourceAnchor(cache, A);
     fetchResourcesFn.mockResolvedValueOnce({
       ok: false,
       resources: [],
@@ -353,32 +317,60 @@ describe('resource list refresh and continuation', () => {
     const result = await loadResourceList(cache, filter);
     expect(result.pages[0].ok).toBe(false);
     expect(fetchResourcesFn).toHaveBeenCalledOnce();
+    expect(decodeResourcesCursor(fetchResourcesFn.mock.calls[0][0].data.filter.cursor)).toEqual({
+      anchor: A
+    });
   });
 
   it('continues using the resolved server filter rather than resolving names again', async () => {
     const cache = client();
     const input = { subject: 'a name' };
-    fetchResourcesFn.mockResolvedValueOnce({ ...batch(A, next), filter: { subjects: [42] } });
+    fetchResourcesFn.mockResolvedValueOnce({ ...batch(A, 'next'), filter: { subjects: [42] } });
     await loadResourceList(cache, input);
     fetchResourcesFn.mockResolvedValueOnce(batch(A));
     await fetchNextResourcePage(cache, input);
     expect(fetchResourcesFn.mock.calls[1][0].data.filter).toEqual({
       subjects: [42],
-      before: new Date(A)
+      limit: 30,
+      cursor: 'next'
     });
   });
 
-  it('reuses fresh navigation data for the same filter', async () => {
+  it('replaces all loaded pages with one first batch using the newest known version', async () => {
     const cache = client();
-    fetchResourcesFn.mockResolvedValueOnce(batch(A));
+    const next = encodeResourcesCursor({ anchor: A, position: { createdAt: A - 1, id: 2 } });
+    fetchResourcesFn.mockResolvedValueOnce(batch(A, next)).mockResolvedValueOnce(batch(A));
+    await loadResourceList(cache, filter);
+    updateCurrentResourceAnchor(cache, B);
+    await fetchNextResourcePage(cache, filter);
+    expect(fetchResourcesFn.mock.calls[1][0].data.filter.cursor).toBe(next);
+    expect(cache.getQueryData(options.queryKey)!.pages).toHaveLength(2);
+
+    fetchResourcesFn.mockResolvedValueOnce(batch(B));
+    await cache.infiniteQuery({ ...options, staleTime: 0 });
+    expect(cache.getQueryData(options.queryKey)!.pages).toHaveLength(1);
+    expect(decodeResourcesCursor(fetchResourcesFn.mock.calls[2][0].data.filter.cursor)).toEqual({
+      anchor: B
+    });
+    expect(fetchResourcesFn).toHaveBeenCalledTimes(3);
+    expect(fetchTimestampFn).not.toHaveBeenCalled();
+  });
+
+  it('reuses fresh navigation data, but a known newer version makes the next navigation query once', async () => {
+    const cache = client();
+    fetchResourcesFn.mockResolvedValueOnce(batch(A)).mockResolvedValueOnce(batch(B));
     await loadResourceList(cache, filter);
     await loadResourceList(cache, filter);
     expect(fetchResourcesFn).toHaveBeenCalledOnce();
+    updateCurrentResourceAnchor(cache, B);
+    await loadResourceList(cache, filter);
+    expect(fetchResourcesFn).toHaveBeenCalledTimes(2);
   });
 
-  it('retains all pages on failed refreshes', async () => {
+  it('retains all pages on failed refreshes, including when the first request carries a cursor', async () => {
     const cache = client();
-    fetchResourcesFn.mockResolvedValueOnce(batch(A, next)).mockResolvedValueOnce(batch(A));
+    updateCurrentResourceAnchor(cache, A);
+    fetchResourcesFn.mockResolvedValueOnce(batch(A, 'next')).mockResolvedValueOnce(batch(A));
     await loadResourceList(cache, filter);
     await fetchNextResourcePage(cache, filter);
     const before = cache.getQueryData(options.queryKey);
@@ -391,30 +383,34 @@ describe('resource list refresh and continuation', () => {
     expect(cache.getQueryData(options.queryKey)).toBe(before);
   });
 
-  it('completes navigation with all cached pages when a stale refresh fails', async () => {
-    const cache = client();
-    fetchResourcesFn.mockResolvedValueOnce(batch(A, next)).mockResolvedValueOnce(batch(A));
-    await loadResourceList(cache, filter);
-    await fetchNextResourcePage(cache, filter);
-    const before = cache.getQueryData(options.queryKey);
-    expect(before?.pages).toHaveLength(2);
+  it.each(['stale', 'newer-version'])(
+    'completes navigation with all cached pages when a %s refresh fails',
+    async (reason) => {
+      const cache = client();
+      fetchResourcesFn.mockResolvedValueOnce(batch(A, 'next')).mockResolvedValueOnce(batch(A));
+      await loadResourceList(cache, filter);
+      await fetchNextResourcePage(cache, filter);
+      const before = cache.getQueryData(options.queryKey);
+      expect(before?.pages).toHaveLength(2);
 
-    await cache.invalidateQueries({ queryKey: options.queryKey, refetchType: 'none' });
-    const updatedAt = cache.getQueryState(options.queryKey)!.dataUpdatedAt;
-    fetchResourcesFn.mockResolvedValueOnce({
-      ok: false,
-      resources: [],
-      error: { message: 'offline' }
-    });
+      if (reason === 'newer-version') updateCurrentResourceAnchor(cache, B);
+      else await cache.invalidateQueries({ queryKey: options.queryKey, refetchType: 'none' });
+      const updatedAt = cache.getQueryState(options.queryKey)!.dataUpdatedAt;
+      fetchResourcesFn.mockResolvedValueOnce({
+        ok: false,
+        resources: [],
+        error: { message: 'offline' }
+      });
 
-    expect(await loadResourceList(cache, filter)).toBe(before);
-    expect(fetchResourcesFn).toHaveBeenCalledTimes(3);
-    expect(cache.getQueryState(options.queryKey)).toMatchObject({
-      status: 'error',
-      error: { message: 'offline' },
-      dataUpdatedAt: updatedAt
-    });
-  });
+      expect(await loadResourceList(cache, filter)).toBe(before);
+      expect(fetchResourcesFn).toHaveBeenCalledTimes(3);
+      expect(cache.getQueryState(options.queryKey)).toMatchObject({
+        status: 'error',
+        error: { message: 'offline' },
+        dataUpdatedAt: updatedAt
+      });
+    }
+  );
 
   it.each([false, true])(
     'propagates navigation failures without successful cached data (cached failure: %s)',
@@ -434,34 +430,46 @@ describe('resource list refresh and continuation', () => {
     }
   );
 
-  it.each([[next], [newer]])(
+  it('does not regress an already displayed list or retry a stale response', async () => {
+    const cache = client();
+    fetchResourcesFn.mockResolvedValueOnce(batch(B)).mockResolvedValueOnce(batch(A));
+    await loadResourceList(cache, filter);
+    const before = cache.getQueryData(options.queryKey);
+    await cache.infiniteQuery({ ...options, staleTime: 0 });
+    expect(cache.getQueryData(options.queryKey)).toBe(before);
+    expect(fetchResourcesFn).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['next', 'new-next'])(
     'ignores a continuation after a same-version refresh returning cursor %s',
     async (nextCursor) => {
       const cache = client();
-      const initial = batch(A, next);
+      const initial = batch(A, 'next');
       fetchResourcesFn.mockResolvedValueOnce(initial);
       await loadResourceList(cache, filter);
       const before = cache.getQueryData(options.queryKey);
       const response = deferred<ReturnType<typeof batch>>();
       fetchResourcesFn.mockReturnValueOnce(response.promise);
       const continuation = fetchNextResourcePage(cache, filter);
-      fetchResourcesFn.mockResolvedValueOnce(nextCursor === next ? initial : batch(A, nextCursor));
+      fetchResourcesFn.mockResolvedValueOnce(
+        nextCursor === 'next' ? initial : batch(A, nextCursor)
+      );
       // Native refetch cancels an in-flight continuation, even if its transport resolves later.
       await cache.refetchQueries({ queryKey: options.queryKey });
-      if (nextCursor === next) {
+      if (nextCursor === 'next') {
         expect(cache.getQueryData(options.queryKey)).toBe(before);
       }
       response.resolve(batch(A));
       await continuation;
       const result = cache.getQueryData(options.queryKey)!;
       expect(result.pages).toHaveLength(1);
-      expect(result.pages[0].resources[0].createdAt).toEqual(new Date(nextCursor.before));
+      expect(result.pages[0].pagination!.nextCursor).toBe(nextCursor);
     }
   );
 
   it('deduplicates simultaneous load-more calls and keeps failures retryable', async () => {
     const cache = client();
-    fetchResourcesFn.mockResolvedValueOnce(batch(A, next));
+    fetchResourcesFn.mockResolvedValueOnce(batch(A, 'next'));
     await loadResourceList(cache, filter);
     fetchResourcesFn.mockResolvedValueOnce({
       ok: false,
@@ -482,7 +490,7 @@ describe('resource list refresh and continuation', () => {
 
   it('keeps different filters isolated when an old continuation completes', async () => {
     const cache = client();
-    fetchResourcesFn.mockResolvedValueOnce(batch(A, next));
+    fetchResourcesFn.mockResolvedValueOnce(batch(A, 'next'));
     await loadResourceList(cache, filter);
     const response = deferred<ReturnType<typeof batch>>();
     fetchResourcesFn.mockReturnValueOnce(response.promise);
@@ -509,7 +517,7 @@ describe('resource list refresh and continuation', () => {
     fetchTimestampFn.mockResolvedValue({ ok: true, timestamp: new Date(B) });
     await cache.query(timestampQueryOptions());
     await vi.waitFor(() =>
-      expect(cache.getQueryData(options.queryKey)!.pages[0].timestamp).toEqual(new Date(B))
+      expect(cache.getQueryData(options.queryKey)!.pages[0].pagination!.anchor).toBe(B)
     );
     expect(fetchResourcesFn).toHaveBeenCalledTimes(2);
     await cache.query({ ...timestampQueryOptions(), staleTime: 0 });
@@ -522,7 +530,7 @@ describe('resource list refresh and continuation', () => {
     async (trigger) => {
       vi.stubGlobal('document', { visibilityState: 'visible' });
       const cache = client();
-      fetchResourcesFn.mockResolvedValueOnce(batch(A, next)).mockResolvedValueOnce(batch(A));
+      fetchResourcesFn.mockResolvedValueOnce(batch(A, 'next')).mockResolvedValueOnce(batch(A));
       await loadResourceList(cache, filter);
       await fetchNextResourcePage(cache, filter);
       const observer = new InfiniteQueryObserver(cache, options);
@@ -563,6 +571,7 @@ describe('resource list refresh and continuation', () => {
     await cache.invalidateQueries({ queryKey: options.queryKey, refetchType: 'none' });
     fetchTimestampFn.mockResolvedValueOnce({ ok: true, timestamp: new Date(B) });
     await cache.query(timestampQueryOptions());
+    expect(getCurrentResourceAnchor(cache)).toBe(B);
     expect(fetchResourcesFn).toHaveBeenCalledOnce();
     unsubscribe();
   });

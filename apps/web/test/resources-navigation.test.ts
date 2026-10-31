@@ -37,12 +37,12 @@ describe('resources navigation loader cache', () => {
       const queryClient = new QueryClient();
       fetchResourcesFn.mockImplementation(
         async ({ data }: { data: { filter: NonNullable<ResourcesQueryRequest['filter']> } }) => {
-          const { filter } = data;
+          const { cursor, limit, ...filter } = data.filter;
           return {
             ok: true,
             resources: [],
             filter,
-            pagination: { page: 1, pageSize: 100, complete: true },
+            pagination: { anchor: 1, limit: 30, nextCursor: null, complete: true },
             timestamp: new Date(0)
           };
         }

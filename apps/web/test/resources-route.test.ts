@@ -25,7 +25,7 @@ beforeEach(() => {
   fetchResourcesFn.mockResolvedValue({
     ok: true,
     resources: [],
-    pagination: { page: 1, pageSize: 100, complete: true },
+    pagination: { anchor: 1, limit: 30, nextCursor: null, complete: true },
     filter: { types: ['动画'], fansubs: ['resolved'] },
     timestamp: new Date(anchor),
     error: undefined
@@ -95,11 +95,14 @@ describe('resources route loader', () => {
     expect(
       queryClient
         .getQueryCache()
-        .getAll()
+        .findAll({ queryKey: ['api', 'resources'] })
         .map((query) => query.queryKey)
     ).toStrictEqual([['api', 'resources', 'infinite', {}]]);
     expect(fetchResourcesFn).toHaveBeenCalledOnce();
-    expect(fetchResourcesFn.mock.calls[0][0].data.filter).toStrictEqual({});
+    expect(fetchResourcesFn.mock.calls[0][0].data.filter).toStrictEqual({
+      limit: 30,
+      cursor: undefined
+    });
   });
 
   it('starts with a single unpositioned request', async () => {
@@ -108,6 +111,7 @@ describe('resources route loader', () => {
       location: { href: 'https://animes.garden/resources?type=动画' }
     });
     expect(fetchResourcesFn.mock.calls[0][0].data.filter).toEqual({
+      limit: 30,
       types: ['动画']
     });
     expect(fetchResourcesFn).toHaveBeenCalledOnce();
