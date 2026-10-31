@@ -43,6 +43,17 @@ export const defineResourcesRoutes = defineHandler((sys, app) => {
           : 'public, max-age=60, stale-while-revalidate=300'
     );
 
+    // Stop legacy page-number clients before they request the first batch again.
+    const page = Number(url.searchParams.get('page') ?? body?.page ?? 1);
+    if (page >= 2) {
+      return ctx.json({
+        status: 'OK',
+        ...resp,
+        resources: [],
+        pagination: { ...resp.pagination, nextCursor: null, complete: true }
+      });
+    }
+
     return ctx.json({
       status: 'OK',
       ...resp,
