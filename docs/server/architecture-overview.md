@@ -40,7 +40,7 @@ Hono 入口在 `src/server/index.ts`。`registerHono()` 统一绑定：
 - 查询错误到 JSON / XML 的统一转换。
 
 CORS 允许任意来源（`Access-Control-Allow-Origin: *`），并通过
-`Access-Control-Expose-Headers` 显式暴露 `X-Response-Timestamp`、`X-Request-Id` 和
+`Access-Control-Expose-Headers` 显式暴露 `X-Request-Timestamp`、`X-Response-Timestamp`、`X-Request-Id` 和
 `ETag`，使浏览器跨域调用能够读取数据时间戳、请求追踪 ID 和缓存校验值。
 该配置也适用于错误和 304 响应；仅允许来源并不会让浏览器 JavaScript 读取这些响应头。
 请求追踪优先使用调用方的 `X-Request-Id`，其次兼容共享 SDK 的 `X-Trace-Id`，
@@ -82,7 +82,7 @@ CORS 允许任意来源（`Access-Control-Allow-Origin: *`），并通过
 1. `runFetchJob()` 抓最新资源，执行 `upsertResources()`，维护重复链，发布通知，并异步触发 Telegram 推送。
 2. `runSyncJob()` 抓指定页区间，执行 upsert、删标、重复链维护和通知。
 3. `ResourcesModule` 负责确保发布者 / 字幕组存在、转换资源、插入或更新 DB、维护 duplicated 关系。
-4. `QueryManager` 负责资源列表查询、Task 预取缓存、Redis / 精确查询缓存、通知后的缓存刷新。
+4. `QueryManager` 负责资源列表查询、按 cursor 和完整筛选条件缓存精确批次、Redis 缓存、通知后的缓存刷新。
 5. `DetailsManager` 负责 detail cache、详情回源和必要的资源回填修正。
 
 更细的 resources 写入、查询和索引背景见本目录其他文档。
@@ -90,7 +90,7 @@ CORS 允许任意来源（`Access-Control-Allow-Origin: *`），并通过
 ## 修改入口建议
 
 - 改 API 响应或路由：先看 `src/server/routes/`，再看对应模块。
-- 改资源列表筛选：先看 `src/resources/query.ts`、`filter.ts` 和 `docs/server/resources-query-task-review.md`。
+- 改资源列表筛选：先看 `src/resources/query.ts`、`docs/server/resources-query.md` 和 `docs/client/pagination.md`。
 - 改抓取 / 同步：先看 `src/resources/jobs.ts`、`src/providers/` 和 `docs/server/resources-write-flow.md`。
 - 改 Telegram：先看 `src/push/` 和 `docs/server/telegram-push-flow.md`。
 - 改表结构：先看 `src/schema/`、`drizzle/`，并补充迁移影响说明。
