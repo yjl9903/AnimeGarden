@@ -333,8 +333,8 @@ importers:
         specifier: 10.0.0
         version: 10.0.0
       undici:
-        specifier: 8.12.4
-        version: 8.12.4
+        specifier: 8.14.1
+        version: 8.14.1
       zod:
         specifier: 3.25.76
         version: 3.25.76
@@ -6913,8 +6913,8 @@ packages:
     resolution: {integrity: sha512-mLyPQnHwUxaM/rideoK/+KL8DaAJLRl4aBCfmX444aCSLnIaomqPLtNRe2jdCYcsk5wZzXrDIQC8ZeYNRAYyIA==}
     engines: {node: '>=20.18.1'}
 
-  undici@8.12.4:
-    resolution: {integrity: sha512-8Mx+uNKKER2bA4AdtedkqRbwUCIJFr2nJckXRe5yrDqzePqwLP7VNcctN8/XdmDSbF7mS+jJKIszlL+vbam1VA==}
+  undici@8.14.1:
+    resolution: {integrity: sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==}
     engines: {node: '>=22.19.0'}
 
   unenv@2.0.0-rc.24:
@@ -11344,7 +11344,7 @@ snapshots:
       p-limit: 7.3.3
       rimraf: 6.1.3
       tmdbc: 0.1.0
-      undici: 8.12.4
+      undici: 8.14.1
       yaml: 2.9.1
       zod: 4.6.7
     transitivePeerDependencies:
@@ -12673,7 +12673,7 @@ snapshots:
       parse5: 8.0.1
       saxes: 6.0.0
       tough-cookie: 6.0.2
-      undici: 8.12.4
+      undici: 8.14.1
       w3c-xmlserializer: 6.0.0
       webidl-conversions: 8.0.1
       whatwg-mimetype: 5.0.0
@@ -14297,7 +14297,7 @@ snapshots:
 
   undici@7.30.2: {}
 
-  undici@8.12.4: {}
+  undici@8.14.1: {}
 
   unenv@2.0.0-rc.24:
     dependencies:
