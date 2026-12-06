@@ -50,9 +50,9 @@
   "devDependencies": {
     "@animegarden/client": "workspace:*",
     "@animegarden/shared": "workspace:*",
-    "@tanstack/react-query": "5.105.1",
-    "@tanstack/store": "0.11.2",
-    "@types/react": "19.3.0",
+    "@tanstack/react-query": "5.108.5",
+    "@tanstack/store": "0.11.3",
+    "@types/react": "19.3.3",
     "sonner": "2.0.8"
   },
   "engines": {
