@@ -2,7 +2,13 @@ import { Link } from '@tanstack/react-router';
 import { formatInTimeZone } from 'date-fns-tz';
 
 import Layout from '~/layouts/Layout';
-import { splitMagnetURL, openMagnetLink, getKeepShareURL, getTrackAttributes } from '~/utils';
+import {
+  splitMagnetURL,
+  openMagnetLink,
+  getKeepShareURL,
+  getMagnetDownloadURL,
+  getTrackAttributes
+} from '~/utils';
 import { getResourcesRouteLink } from '~/utils/routes';
 
 import './detail.css';
@@ -21,7 +27,7 @@ export default function Resources({ data }: { data: any }) {
 
   const magnets =
     (detail?.magnets ?? resource)
-      ? [{ name: '磁力链接', url: resource!.magnet + (resource?.tracker ?? '') }]
+      ? [{ name: '磁力链接', url: getMagnetDownloadURL(resource!.magnet, resource?.tracker) }]
       : [];
 
   return (

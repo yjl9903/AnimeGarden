@@ -10,6 +10,8 @@ Web 不再提供 `/api/*`、`/feed.xml` 或 `/collection/:hash/feed.xml` 代理�
 
 Header 的站内导航统一使用 TanStack Router `Link`，包括周历数据未就绪时的 `/anime` 兜底入口，避免整页刷新。RSS 指向独立 feed 服务，保留原生 `<a target="_blank">`，不交给页面路由处理。
 
+资源列表和详情页唤起下载器时，磁力链接按浏览器编码后的长度限制在 2,046 字节以内，以兼容 Windows 版 Chrome。超长链接保留资源哈希，并按原顺序保留能容纳的完整参数。「复制所有磁力链接」仍包含全部 tracker。[问题 #2881](https://github.com/yjl9903/AnimeGarden/issues/2881)
+
 ## 运行形态
 
 | 入口           | 代码                                                    | 职责                                                                                          |

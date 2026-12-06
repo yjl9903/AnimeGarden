@@ -13,6 +13,7 @@ import { CarbonTypes, DisplayTypeIcon } from '~/components/Icons';
 import {
   DisplayTypeColor,
   getKeepShareURL,
+  getMagnetDownloadURL,
   openMagnetLink,
   formatChinaTime,
   parseSize,
@@ -137,7 +138,7 @@ export const ResourceItem = memo(
     const location = useLocation();
     const { resource: r } = props;
     const { fansub: isDisplayFansub = true } = props.columns ?? {};
-    const magnetHref = r.magnet + (hydrated ? r.tracker : '');
+    const magnetHref = getMagnetDownloadURL(r.magnet, hydrated ? r.tracker : '');
 
     return (
       <tr className="">

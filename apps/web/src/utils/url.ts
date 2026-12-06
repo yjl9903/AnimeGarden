@@ -11,6 +11,21 @@ export function splitMagnetURL(magnet: string) {
   return magnet?.split('&')[0] ?? '';
 }
 
+/** Builds a magnet href that Windows Chrome can pass to an external download client. */
+export function getMagnetDownloadURL(magnet: string, tracker = '') {
+  const href = magnet + tracker;
+  if (!href.startsWith('magnet:?')) return href;
+
+  // Chrome 137 counts the surrounding quotes toward its 2,048-byte launch limit.
+  const maxLength = 2048 - 2;
+  const encoded = new URL(href).href;
+  if (encoded.length <= maxLength) return href;
+
+  // Resource magnets start with the info hash. Keep only whole parameters after it.
+  const end = encoded.lastIndexOf('&', maxLength);
+  return end === -1 ? href : encoded.slice(0, end);
+}
+
 /** Opens magnet links without letting analytics/router code treat them as page navigation. */
 export function openMagnetLink(
   event: MagnetClickEvent,
