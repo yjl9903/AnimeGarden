@@ -475,8 +475,8 @@ importers:
         specifier: 1.2.30
         version: 1.2.30
       '@iconify-json/devicon':
-        specifier: 1.2.83
-        version: 1.2.83
+        specifier: 1.2.88
+        version: 1.2.88
       '@iconify-json/fluent':
         specifier: 1.2.62
         version: 1.2.62
@@ -493,11 +493,11 @@ importers:
         specifier: 1.2.21
         version: 1.2.21
       '@iconify-json/simple-icons':
-        specifier: 1.2.103
-        version: 1.2.103
+        specifier: 1.2.105
+        version: 1.2.105
       '@iconify-json/solar':
-        specifier: 1.2.16
-        version: 1.2.16
+        specifier: 1.2.18
+        version: 1.2.18
       '@svgr/core':
         specifier: 8.1.0
         version: 8.1.0(supports-color@10.2.2)(typescript@6.0.3)
@@ -1964,8 +1964,8 @@ packages:
   '@iconify-json/carbon@1.2.30':
     resolution: {integrity: sha512-54GoLfi17qzhbdwOAbYvzpRBz2QNYAekghLyEHv1GpQN/Jmd3c/la8T71109n8lfmyWknPcLi/+OTAIT1VL0IA==}
 
-  '@iconify-json/devicon@1.2.83':
-    resolution: {integrity: sha512-OFk+brnEWQssazYhxFRkKAClMIUauertAcXtpM3MJavtiWzh0omjErQeJalroGvlmLRmCdX56ttt1YDddy92lw==}
+  '@iconify-json/devicon@1.2.88':
+    resolution: {integrity: sha512-PFJpYZ9HkV12p+kd60+xp42I0Gm8JnCMWtTQ1zZaZk9OR44ozEQRhMhtPMTCveHm0ujwtKhLs0Zy5t+xCdqTVw==}
 
   '@iconify-json/fluent@1.2.62':
     resolution: {integrity: sha512-KCwk3D5pjLPjOWRkCKCndVNHqMVzgpBPQppumZu3vnrFKJ3eg1AVsWmNmF1w4zC7HzC1CMAByr/8Fzs5CYIoRA==}
@@ -1982,11 +1982,11 @@ packages:
   '@iconify-json/proicons@1.2.21':
     resolution: {integrity: sha512-yLpxB0mQhtcUwglmdWpIhQb6MaW2+FA9Fd+ZeU1/VMGkugVgwj/6jgYHhxsyAdOk9DytkXUoWV5CIWBRrYW0aA==}
 
-  '@iconify-json/simple-icons@1.2.103':
-    resolution: {integrity: sha512-FMn+aVTsqQdYOwf5reCXXtfWapb+4ijI6WrU8ej1spWXWfA+d41TBXcKagHFwiHZyqt7kP7F04AiG1dYj2R06w==}
+  '@iconify-json/simple-icons@1.2.105':
+    resolution: {integrity: sha512-HREIGvLmk33bCRtvFk4wFScBmiv1SkcQ0ofU3lyGq2NTWgDiT9rkxMd4NtldpgHtvnLPs1Aikzf1gJC2hQeDLA==}
 
-  '@iconify-json/solar@1.2.16':
-    resolution: {integrity: sha512-S2ZVk4a2rx9myJCCw/++WA11iaYaz9JXO2Y1ODpGOXcj9tA4CnYEg7K6eOwI9Uef/QVgNDq0eNTjWoeeXVJnLA==}
+  '@iconify-json/solar@1.2.18':
+    resolution: {integrity: sha512-eF1s/laFsO8l/5a//vrfaCUfiDsuKPpZ1/rWhO0th2EOu9UvxOlRyMw4Ivik6EJgguz6+/NJuepSbPVOm666rg==}
 
   '@iconify/types@2.0.0':
     resolution: {integrity: sha512-+wluvCrRhXrhyOmRDJ3q8mux9JkKy5SJ/v8ol2tu4FVjyYvtEzkc/3pK15ET6RKg4b4w4BmTk1+gsCUhf21Ykg==}
@@ -8732,7 +8732,7 @@ snapshots:
     dependencies:
       '@iconify/types': 2.0.0
 
-  '@iconify-json/devicon@1.2.83':
+  '@iconify-json/devicon@1.2.88':
     dependencies:
       '@iconify/types': 2.0.0
 
@@ -8756,11 +8756,11 @@ snapshots:
     dependencies:
       '@iconify/types': 2.0.0
 
-  '@iconify-json/simple-icons@1.2.103':
+  '@iconify-json/simple-icons@1.2.105':
     dependencies:
       '@iconify/types': 2.0.0
 
-  '@iconify-json/solar@1.2.16':
+  '@iconify-json/solar@1.2.18':
     dependencies:
       '@iconify/types': 2.0.0
 
