@@ -3,25 +3,18 @@ import { type ConsolaInstance, createConsola } from 'consola';
 
 import type { Database, DatabaseConnection, SystemProfile } from '../connect/database.ts';
 
-import { NOTIFY_CHANNEL, RPC_INVOKE_CHANNEL } from '../constants.ts';
+import { NOTIFY_CHANNEL } from '../constants.ts';
 import { makeChannelMessageBus, subscribeRedisChannelLoose } from '../connect/redis.ts';
 
 import type { Notification } from './types.ts';
 
 import { Module } from './module.ts';
 import { getSecret } from './secret.ts';
-import {
-  type RpcEventMap,
-  type RpcPayload,
-  type RpcSender,
-  type RpcBus,
-  makeRpcBus
-} from './rpc.ts';
 
 export type { Database, DatabaseConnection, RedisStorage };
 
 export interface SystemOptions {
-  profile?: SystemProfile;
+  profile: SystemProfile;
 
   secret?: string;
 
@@ -29,7 +22,8 @@ export interface SystemOptions {
 
   redisUri?: string;
 
-  cron?: boolean;
+  /** Private HTTP origin of the cron executor for resource administration. */
+  cronUrl?: string;
 
   site?: string;
 
@@ -42,7 +36,7 @@ export interface SystemOptions {
   };
 }
 
-export class System<M extends Record<string, Module> = {}, E extends RpcEventMap = {}> {
+export class System<M extends Record<string, Module> = {}> {
   public readonly logger: ConsolaInstance;
 
   public database!: Database;
@@ -59,27 +53,18 @@ export class System<M extends Record<string, Module> = {}, E extends RpcEventMap
 
   public readonly modules: M = {} as M;
 
-  public readonly rpc: RpcBus<E>;
-
   public readonly disposables: Array<() => void | Promise<void>> = [];
 
   private channelMessageBus: ReturnType<typeof makeChannelMessageBus>;
-
-  private rpcSender: RpcSender;
 
   private initializing: Promise<void> | undefined = undefined;
 
   private refreshing: Promise<void> | undefined = undefined;
 
-  public constructor(options: SystemOptions = {}) {
-    const cron = options.cron ?? false;
-    this.logger = createConsola().withTag(!cron ? 'system' : 'worker');
+  public constructor(options: SystemOptions) {
+    this.logger = createConsola().withTag(options.profile === 'cron' ? 'worker' : 'system');
     this.options = options;
     this.channelMessageBus = makeChannelMessageBus();
-
-    const bus = makeRpcBus<E>();
-    this.rpc = bus.rpc;
-    this.rpcSender = bus.sender;
   }
 
   public async initialize() {
@@ -94,7 +79,6 @@ export class System<M extends Record<string, Module> = {}, E extends RpcEventMap
         for (const mod of Object.values(this.modules)) {
           await mod.initialize();
         }
-        // Connect to redis
         await this.initializeRedis();
 
         this.logger.success('Initialized OK');
@@ -108,74 +92,16 @@ export class System<M extends Record<string, Module> = {}, E extends RpcEventMap
     await this.initializing;
   }
 
+  /** Read-serving processes refresh their caches when cron publishes a change. */
   private async initializeRedis() {
-    const { redis, publisherRedis } = this;
-
-    this.rpcSender.send = this.options.cron
-      ? async (event) => {
-          const { channel, type, gid, payload } = event;
-          this.rpc.run(type, payload).then((resp) => {
-            this.rpcSender.reply({ channel, type, gid, payload: resp });
-          });
-          return true;
-        }
-      : async (event) => {
-          if (!publisherRedis) return false;
-
-          try {
-            await publisherRedis.publish(RPC_INVOKE_CHANNEL, JSON.stringify(event));
-            return true;
-          } catch (error) {
-            this.channelMessageBus.logger.error(`Publish to ${RPC_INVOKE_CHANNEL} failed`, error);
-            return false;
-          }
-        };
-
-    if (!redis || !publisherRedis) return;
+    const { redis } = this;
+    if (this.options.profile === 'cron' || !redis) return;
 
     this.channelMessageBus.listen(redis);
-
-    if (this.options.cron) {
-      // Handle rpc invoke
-      this.channelMessageBus.addListener<RpcPayload>(RPC_INVOKE_CHANNEL, async (notification) => {
-        this.channelMessageBus.logger.info(`Recive rpc invoke: ${notification}`);
-
-        const { channel, type, gid, payload } = notification;
-        const resp = await this.rpc.run(type, payload);
-        try {
-          await publisherRedis.publish(
-            channel,
-            JSON.stringify({
-              channel,
-              type,
-              gid,
-              payload: resp
-            })
-          );
-        } catch (error) {
-          this.channelMessageBus.logger.error(`Publish to ${channel} failed`, error);
-        }
-      });
-
-      this.disposables.push(subscribeRedisChannelLoose(redis, RPC_INVOKE_CHANNEL));
-    } else {
-      // Only server processes subscribe notification event
-      this.channelMessageBus.addListener<Notification>(NOTIFY_CHANNEL, async (notification) => {
-        await this.onNotification(notification);
-      });
-
-      this.channelMessageBus.addListener<RpcPayload>(
-        this.rpcSender.channel,
-        async (notification) => {
-          this.channelMessageBus.logger.info(`Recive rpc reply: ${notification}`);
-
-          this.rpcSender.reply(notification);
-        }
-      );
-
-      this.disposables.push(subscribeRedisChannelLoose(redis, NOTIFY_CHANNEL));
-      this.disposables.push(subscribeRedisChannelLoose(redis, this.rpcSender.channel));
-    }
+    this.channelMessageBus.addListener<Notification>(NOTIFY_CHANNEL, (notification) =>
+      this.onNotification(notification)
+    );
+    this.disposables.push(subscribeRedisChannelLoose(redis, NOTIFY_CHANNEL));
   }
 
   private async onNotification(notification: Notification) {
@@ -194,7 +120,7 @@ export class System<M extends Record<string, Module> = {}, E extends RpcEventMap
   }
 
   public async notifyRefreshedResources(notification: Notification) {
-    if (this.options.cron) {
+    if (this.options.profile === 'cron') {
       if (!this.publisherRedis) return;
 
       this.channelMessageBus.logger.info(

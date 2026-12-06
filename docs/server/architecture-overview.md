@@ -15,6 +15,8 @@
 | `migrate` | `src/cli.ts` -> `connect/migrate.ts` | 执行 Drizzle 迁移 |
 | `telegram push` | `src/cli.ts` -> `modules.push` | 手动推送指定资源或 subject |
 
+创建 `System` 时必须显式传入 `profile`。`start` 传 `server`，`cron` 传 `cron`，迁移、导入和手动推送命令传 `cli`。
+
 `makeSystem()` 负责连接 Postgres、配置 Redis client、注册模块，并按 `profile` 配置连接参数。普通 `server` 进程会额外创建 `resources-slow` 数据库连接，用于资源慢查询隔离。Redis 是松耦合依赖：配置 `redisUri` 后会后台连接和订阅，连接失败不阻塞服务启动，并会定期重试。
 
 ## 核心运行模型
@@ -23,8 +25,7 @@
 
 - 保存数据库、Redis、logger、运行选项和模块实例。
 - 统一执行模块 `initialize()`、`import()`、`refresh()`。
-- 在 `cron` 与普通 `server` 之间通过 Redis 发布资源变更通知；Redis 离线期间通知、跨进程 RPC 和 Redis 缓存会降级为不可用，主进程继续运行。
-- 提供 RPC bus，让普通服务可以请求 `cron` 执行资源任务。
+- 在 `cron` 与普通 `server` 之间通过 Redis 发布资源变更通知；Redis 离线期间通知和 Redis 缓存会降级为不可用，主进程继续运行。
 
 模块都继承 `src/system/module.ts` 的 `Module`，当前注册模块包括 `providers`、`users`、`teams`、`resources`、`collections`、`tags`、`subjects`、`feed`、`push`。
 
@@ -35,7 +36,7 @@ Hono 入口在 `src/server/index.ts`。`registerHono()` 统一绑定：
 - 请求 id、响应时间、JSON charset、CORS、logger、60s timeout。
 - 所有 API 响应统一携带 `X-Robots-Tag: noindex`，包括 JSON、XML、重定向、304 和错误响应。
 - `/` 和 `/health` 状态接口，以及禁止搜索引擎抓取整个 API hostname 的 `/robots.txt`。
-- `users`、`subjects`、`resources`、`collections`、`feed`、`admin`、`sitemaps` 路由。
+- `users`、`subjects`、`resources`、`collections`、`feed`、`sitemaps` 路由。
 - 查询错误到 JSON / XML 的统一转换。
 
 CORS 允许任意来源（`Access-Control-Allow-Origin: *`），并通过
@@ -50,7 +51,7 @@ CORS 允许任意来源（`Access-Control-Allow-Origin: *`），并通过
 - `GET /sitemaps/subjects` 返回全部条目的 `id`、`activedAt`、`isArchived`，包含已归档条目。
 - `GET /sitemaps/{year}/{month}` 按上海时区的资源发布时间查询月份，排除已删除和重复资源，返回 `count` 及资源的 `id`、`provider`、`providerId`、`fetchedAt`。支持 2020 年至当前年月；数字参数越界或查询失败时返回 HTTP 200、`status: ERROR` 和空 `resources`，不含 `count`。非数字路径不匹配路由。
 
-`makeServer()` 额外注册 `/mcp`，并将 `/.well-known/mcp/server-card.json` 重定向到 Web 站点；`makeExecutor()` 额外注册资源任务 RPC，并由 `Executor.start()` 注册每 5 分钟 fetch、每小时 sync 的 cron job。
+`makeServer()` 额外注册 `/mcp`，并将 `/.well-known/mcp/server-card.json` 重定向到 Web 站点；注册资源管理路由时，普通 server 使用 `src/server/routes/admin/cron-client.ts` 通过 `CRON_URL` 转发请求，`makeExecutor()` 为 cron 挂载内网路由并使用本地任务实现，并由 `Executor.start()` 注册每 5 分钟 fetch、每小时 sync 的 cron job。
 
 `/mcp` 使用无状态 Streamable HTTP：每个请求创建独立的 server/transport，POST 保留 SSE 响应，在流结束、取消或出错后关闭 transport 并记录完成日志；通知和 HTTP 错误在响应生成后清理。不签发 session id；GET 独立 SSE、DELETE 等非 POST 请求返回 405（`Allow: POST`），OPTIONS 仍由全局 CORS 处理。
 

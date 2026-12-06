@@ -5,25 +5,7 @@ FROM platformatic/node-caged:26.13.0-slim AS base
 
 LABEL fly_launch_runtime="Node.js"
 
-# Declare args
-ARG HOST=::
-ARG PORT=3000
-
-ARG APP_HOST=animes.garden
-ARG FEED_HOST=api.animes.garden
-
-ARG WEB_SERVER_URL=https://api.animes.garden/
-
-ARG KEEPSHARE_ID=gv78k1oi
-ARG UMAMI_HOST=umami.animes.garden
-ARG UMAMI_ID=bcff225d-6590-498e-9b39-3a5fc5c2b4d1
-
-# Set environment variables
-ENV CI=true NODE_ENV="production" HOST=${HOST} PORT=${PORT} \
-    TZ=Asia/Shanghai \
-    APP_HOST=${APP_HOST} FEED_HOST=${FEED_HOST} \
-    WEB_SERVER_URL=${WEB_SERVER_URL} \
-    KEEPSHARE_ID=${KEEPSHARE_ID} UMAMI_HOST=${UMAMI_HOST} UMAMI_ID=${UMAMI_ID}
+ENV CI=true NODE_ENV="production" TZ=Asia/Shanghai
 
 # Node.js app lives here
 WORKDIR /app
@@ -58,6 +40,15 @@ RUN NODE_ENV=development pnpm install --frozen-lockfile
 # Copy application code
 COPY --link . .
 
+ARG APP_HOST=animes.garden
+ARG FEED_HOST=api.animes.garden
+
+ARG WEB_SERVER_URL=https://api.animes.garden/
+
+ARG KEEPSHARE_ID=gv78k1oi
+ARG UMAMI_HOST=umami.animes.garden
+ARG UMAMI_ID=bcff225d-6590-498e-9b39-3a5fc5c2b4d1
+
 # Build application and remove development dependencies
 # Dependencies were built during install; skip prepare after Husky is pruned.
 RUN pnpm run build:web && pnpm prune --prod --ignore-scripts
@@ -66,9 +57,7 @@ RUN pnpm run build:web && pnpm prune --prod --ignore-scripts
 # Final stage for app image
 FROM base
 
-# Declare args
-ARG HOST=::
-ARG PORT=3000
+ENV HOST=:: PORT=3000
 
 # Copy built application
 COPY --from=build /app /app

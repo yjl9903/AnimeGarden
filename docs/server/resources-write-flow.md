@@ -34,18 +34,18 @@
 - `/collections`
 - `/feed.xml`
 
-启动入口是 `cli start`，会以 `cron: false`、`profile: 'server'` 创建普通服务实例。
+启动入口是 `cli start`，会以 `profile: 'server'` 创建普通服务实例。
 
 ### 2. Cron 服务
 
-对应 `fly.server.toml` 里的 `cron = 'node apps/server/cli.mjs cron'`。
+对应 `fly.server.toml` 里的 `cron` 进程组。
 
 职责上，它是资源抓取、插入、更新、删标的主执行者。
 
-启动入口是 `cli cron`，会以 `cron: true`、`profile: 'cron'` 创建执行器，并注册定时任务：
+启动入口是 `cli cron`，会以 `profile: 'cron'` 创建执行器，并注册定时任务：
 
-- 每 5 分钟执行一次 `/admin/resources/:provider`
-- 每小时执行一次 `/admin/resources/:provider/sync`
+- 每 5 分钟按 provider 调用一次 `queueFetch()`
+- 每小时按 provider 调用一次 `queueSync()`
 
 ### 3. Feed / OpenAPI 服务
 
@@ -58,18 +58,14 @@
 可以把主链路概括为：
 
 1. `cron` 进程定时抓取上游 provider 数据
-2. `cron` 进程在本进程内复用 Hono 路由，进入 `/admin/resources/*` 写路径
+2. `cron` 进程通过本进程的 `ResourcesJobCoordinator` 启动写入任务
 3. `cron` 进程写入 Postgres 中的 `users`、`teams`、`resources`
 4. `cron` 进程把变更摘要发布到 Redis `NOTIFY_CHANNEL`
 5. web `server` 和 feed `server` 订阅该通知，刷新本进程内的 resources 查询缓存
 6. 前端、RSS、OpenAPI 请求再从各自服务读取同一份 Postgres 数据
 
-这里有一个容易误解的点：
-
-- `cron` 不是通过外部网络去调用另一个服务
-- 它是在自己进程内通过 `this.hono.fetch(req)` 复用同一套路由和 handler
-
-因此主写链路实际上完全发生在 `cron` 进程内部，只是写完以后会通过 Redis 把变更广播给其他读服务。
+手动抓取和同步由 server / feed 通过内网 HTTP 交给 cron，在同一个协调器中按 provider 去重。
+定时任务直接调用本地协调器。两种入口都由 cron 写库并广播变更。
 
 资源大小在存储与输出时采用不同单位：`resources.size` 在 Postgres 和内部查询缓存中以
 KiB 保存；`QueryManager.transform()` 在数据库资源离开查询层时统一转换为 bytes。因此
@@ -80,15 +76,12 @@ REST API、详情、收藏夹、RSS 和 MCP 对外返回的 `size` 或 `enclosur
 
 ### 触发位置
 
-`cron` 进程启动后会注册 `*/5 * * * *` 定时任务，按 provider 调用：
-
-- `/admin/resources/dmhy`
-- `/admin/resources/moe`
-- `/admin/resources/ani`
+`Executor` 每 5 分钟为各 provider 调用 `queueFetch()`。手动入口是
+`POST /admin/resources/:provider`。
 
 ### 执行流程
 
-1. 路由进入 `server/routes/admin.ts` 的 `fetchResources(sys, platform)`。
+1. 协调器启动 `resources/jobs.ts` 的 `runFetchJob(sys, platform)`。
 2. 根据 provider 取出 `ScraperProviders.get(platform)`。
 3. 调用 `provider.fetchLatestResources(sys)` 抓最新资源。
 4. `dmhy` / `moe` 会翻页抓取，直到某一页已经没有新的 `providerId`。
@@ -118,15 +111,12 @@ REST API、详情、收藏夹、RSS 和 MCP 对外返回的 `size` 或 `enclosur
 
 ### 触发位置
 
-`cron` 进程启动后会注册 `0 * * * *` 定时任务，按 provider 调用：
-
-- `/admin/resources/dmhy/sync`
-- `/admin/resources/moe/sync`
-- `/admin/resources/ani/sync`
+`Executor` 每小时为各 provider 调用 `queueSync()`，默认同步第 1 至 10 页。
+手动入口是 `POST /admin/resources/:provider/sync`。
 
 ### 执行流程
 
-1. 路由进入 `server/routes/admin.ts` 的 `syncResources(sys, platform, start, end)`。
+1. 协调器启动 `resources/jobs.ts` 的 `runSyncJob(sys, platform, options)`。
 2. 调用 `provider.fetchResourcePages(sys, start, end)` 抓指定页区间。
 3. 把抓到的数据逐条传给 `sys.modules.resources.updateResource(r, updatedAt)`。
 4. `updateResource()` 会先重新执行和插入时相同的 transform。
@@ -177,11 +167,11 @@ REST API、详情、收藏夹、RSS 和 MCP 对外返回的 `size` 或 `enclosur
 
 ## 服务间同步链路
 
-`cron` 写库后，并不会直接刷新其他进程里的内存缓存，而是通过 Redis 通知实现进程间同步。Redis 是松耦合依赖，服务启动时不会等待 Redis 必须可用；如果 Redis 离线，通知发布、订阅和跨进程 RPC 会暂时不可用，后台连接循环会定期重试。
+`cron` 写库后，并不会直接刷新其他进程里的内存缓存，而是通过 Redis 通知实现进程间同步。Redis 是松耦合依赖，服务启动时不会等待 Redis 必须可用；如果 Redis 离线，通知发布和订阅会暂时不可用，后台连接循环会定期重试。
 
 ### 1. `cron` 负责发布
 
-当 `System.options.cron === true` 时，`notifyRefreshedResources()` 会：
+当 `System.options.profile === 'cron'` 时，`notifyRefreshedResources()` 会：
 
 1. 组织一份通知结构
 2. 将其发布到 Redis `NOTIFY_CHANNEL`
@@ -195,10 +185,7 @@ REST API、详情、收藏夹、RSS 和 MCP 对外返回的 `size` 或 `enclosur
 
 ### 2. `server` 负责订阅
 
-当 `System.options.cron === false` 时，普通 `server` 进程会订阅：
-
-- `NOTIFY_CHANNEL`
-- RPC reply channel
+当 `System.options.profile === 'server'` 时，普通 `server` 进程会订阅 Redis 的 `NOTIFY_CHANNEL`。
 
 收到 `NOTIFY_CHANNEL` 后，会调用 `refresh(notification)`。
 
@@ -283,7 +270,7 @@ manager 默认从 `.env` 或进程环境读取 `ADMIN_SECRET`，并以 `SECRET` 
 `--url` 可选，用于指定本地或其他环境的 API 地址；不传时使用 client 的默认线上地址。
 `--subject` 和 `--detail` 至少传一个，也可以同时使用。`detail: true` 会让 cron 绕过已有
 Redis detail cache 和详情过期时间，立即从上游重新抓取并覆盖 detail。
-请求由收到 HTTP 调用的 server 转交给 cron RPC 执行。传入 `subjectId` 时，cron 会确认
+请求由收到 HTTP 调用的 server 通过 `CRON_URL` 转交给 cron 的内网 HTTP 接口执行。传入 `subjectId` 时，cron 会确认
 subject 已存在于本地 `subjects` 表，再更新目标资源的 `subject_id`。修改成功后会广播 `resources.updated`
 通知并刷新资源查询缓存，同时由 cron 删除对应的 Redis detail cache。详情路由的进程内 memo
 不会主动失效，允许继续返回最长 1 小时的既有缓存。cron 不可用时接口返回 `503`，不会降级为
@@ -331,35 +318,22 @@ server 直接写库。
 
 部署预期上它不承担主写职责，但代码上仍保留：
 
-- `/admin/*` 路由
+- `/admin/resources/*` 资源管理转发路由
 - detail 回填写路径
 
 因此它是“部署上偏只读、代码上非严格只读”的服务。
 
 ## 需要特别注意的点
 
-### 1. `/admin/*` 路由并不只存在于 `cron`
+### 1. 资源管理路由
 
-`registerHono()` 会把 `defineAdminRoutes(sys, app)` 同时绑定到 `makeServer()` 和 `makeExecutor()` 上。
+普通 server 和 feed 对外提供带 Bearer 鉴权的 `/admin/*`。资源写请求经 `CRON_URL`
+转发到 cron 的 `/internal/cron/resources/*` 执行。cron 的 providers 管理接口位于 `/internal/cron/providers`。
 
-这意味着：
+### 2. 定时和手动任务共用执行器
 
-- web 服务有 `/admin/*`
-- feed 服务也有 `/admin/*`
-- cron 服务同样也有 `/admin/*`
-
-只是按部署职责，只有 `cron` 会自动定时调用这些路由。
-
-### 2. `cron` 写路径依赖同一套应用代码，而不是单独 worker
-
-当前主写链路不是“独立 worker 直接调模块写库”，而是：
-
-1. `Executor` 注册 cron job
-2. cron job 在本进程构造内部 Request
-3. Hono 路由复用 `admin.ts`
-4. `admin.ts` 再调用 `ResourcesModule`
-
-因此分析写路径时，应把 `admin.ts` 看成主写入口，而不是把它当成纯 HTTP API 外壳。
+`Executor` 在启动时创建一个 `ResourcesJobCoordinator`。定时任务和 cron 上的 HTTP
+处理函数共用该实例。一个 provider 在执行抓取或同步时，再次提交会收到 `already_running`。
 
 ### 3. `/sync` 链路没有先补 `users/teams`
 
@@ -386,6 +360,6 @@ server 直接写库。
 如果把代码能力也算上，则还要补一句：
 
 - web 服务和 feed 服务并非绝对只读
-- 它们在 detail 回填和手动调用 `/admin/*` 时，仍然可能写 `details`、`users`、`teams`、`resources`
+- 它们在 detail 回填时可以写 `details`，手动资源管理请求则交给 cron 写入
 
 但这些都不是线上预期的主资源同步职责。

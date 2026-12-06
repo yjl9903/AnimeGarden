@@ -45,7 +45,8 @@ export class PushModule extends Module<System['modules']> {
     const chatId = this.system.options.telegram?.chatId;
 
     // cron 模式 或者 cli 模式下才监听这个消息
-    if (!chatId || !(this.system.options.cron || this.system.options.profile === 'cli')) {
+    const { profile } = this.system.options;
+    if (!chatId || (profile !== 'cron' && profile !== 'cli')) {
       return;
     }
 

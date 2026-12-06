@@ -13,7 +13,7 @@ import { SupportProviders } from '@animegarden/client';
 
 import type { System } from '../system/index.ts';
 
-import { registerResourcesJobRpc } from '../resources/jobs.ts';
+import { ResourcesJobCoordinator } from '../resources/jobs.ts';
 
 import type { AppEnv } from './utils/hono.ts';
 
@@ -23,7 +23,7 @@ import { defineSubjectsRoutes } from './routes/subjects.ts';
 import { defineResourcesRoutes } from './routes/resources.ts';
 import { defineCollectionsRoutes } from './routes/collections.ts';
 import { defineFeedRoutes } from './routes/feed.ts';
-import { defineAdminRoutes } from './routes/admin.ts';
+import { defineAdminRoutes } from './routes/admin/index.ts';
 import { defineSitemapsRoutes } from './routes/sitemaps.ts';
 import { defineRobotsRoutes } from './routes/robots.ts';
 import {
@@ -85,8 +85,12 @@ export interface ExecutorOptions {}
 export class Executor extends Server {
   private readonly disposables: Array<() => void> = [];
 
+  public readonly jobs: ResourcesJobCoordinator;
+
   public constructor(system: System) {
     super(system);
+
+    this.jobs = new ResourcesJobCoordinator(system);
   }
 
   public async start() {
@@ -96,7 +100,7 @@ export class Executor extends Server {
       (provider) =>
         new Cron(`*/5 * * * *`, { timezone: 'Asia/Shanghai', protect: true }, async () => {
           try {
-            await this.system.rpc.invoke('resources.fetch', { provider });
+            this.jobs.queueFetch(provider);
           } catch (error) {
             this.system.logger.error(error);
           }
@@ -107,8 +111,7 @@ export class Executor extends Server {
       (provider) =>
         new Cron(`0 * * * *`, { timezone: 'Asia/Shanghai', protect: true }, async () => {
           try {
-            await this.system.rpc.invoke('resources.sync', {
-              provider,
+            this.jobs.queueSync(provider, {
               start: 1,
               end: 10
             });
@@ -250,7 +253,6 @@ function registerHono(sys: System, app: Hono<AppEnv>) {
   defineResourcesRoutes(sys, app);
   defineCollectionsRoutes(sys, app);
   defineFeedRoutes(sys, app);
-  defineAdminRoutes(sys, app);
   defineSitemapsRoutes(sys, app);
 
   // Handle errors
@@ -309,6 +311,7 @@ export async function makeServer(sys: System, options: ServerOptions) {
   const server = new Server(sys, options);
 
   registerHono(sys, server.hono);
+  defineAdminRoutes(sys, server.hono);
   registerMcp(sys, server.hono);
 
   return server;
@@ -317,8 +320,8 @@ export async function makeServer(sys: System, options: ServerOptions) {
 export async function makeExecutor(sys: System, options: ExecutorOptions) {
   const executor = new Executor(sys);
 
-  registerResourcesJobRpc(sys);
   registerHono(sys, executor.hono);
+  defineAdminRoutes(sys, executor.hono, executor.jobs);
 
   return executor;
 }

@@ -66,8 +66,13 @@ app
   .option('--site <site>', 'Web site host')
   .option('--host <ip>', 'Listen host')
   .option('--port <port>', 'Listen port')
+  .option('--cron-url <url>', 'Private cron HTTP origin (defaults to CRON_URL)')
   .action(async (options) => {
-    const sys = await initialize({ ...options, cron: false, profile: 'server' });
+    const sys = await initialize({
+      ...options,
+      profile: 'server',
+      cronUrl: options.cronUrl ?? process.env.CRON_URL
+    });
     sys.initialize(); // async initializing system
 
     const server = await makeServer(sys, {});
@@ -85,7 +90,10 @@ app
   .option('--[no-]listen', 'Enable server listening', { default: true })
   .option('--[no-]import', 'Import bangumi data', { default: true })
   .action(async (options) => {
-    const sys = await initialize({ ...options, cron: true, profile: 'cron' });
+    const sys = await initialize({
+      ...options,
+      profile: 'cron'
+    });
     const executor = await makeExecutor(sys, {});
 
     const initializing = sys.initialize();
@@ -168,7 +176,10 @@ app
   .option('--subject <...id>', 'Push resource messages with subject id')
   .option('--force', 'Force re-push sent telegram messages')
   .action(async (options) => {
-    const sys = await initialize(options);
+    const sys = await initialize({
+      ...options,
+      profile: 'cli'
+    });
     try {
       await sys.initialize();
 
@@ -229,7 +240,10 @@ app
 
 app.command('migrate', 'Migrate Postgres database schema').action(async (options) => {
   const { migrateDrizzle } = await import('./connect/migrate.ts');
-  const sys = await initialize(options);
+  const sys = await initialize({
+    ...options,
+    profile: 'cli'
+  });
   await migrateDrizzle(sys);
   await sys.close();
 });
@@ -311,14 +325,20 @@ app
   });
 
 app.command('import tags', 'Import tags from anipar (WIP)').action(async (options) => {
-  const sys = await initialize(options);
+  const sys = await initialize({
+    ...options,
+    profile: 'cli'
+  });
   await sys.initialize();
   await sys.modules.tags.importFromAnipar();
   await sys.close();
 });
 
 app.command('import subjects', 'Import subjects from bgmd').action(async (options) => {
-  const sys = await initialize(options);
+  const sys = await initialize({
+    ...options,
+    profile: 'cli'
+  });
   await sys.initialize();
   await sys.modules.subjects.importFromBgmd();
   await sys.modules.subjects.updateCalendar();
@@ -335,7 +355,10 @@ app
   })
   .option('--batch-size <size>', 'JSON files per batch', { default: '10', cast: Number })
   .action(async (dir, options) => {
-    const sys = await initialize(options);
+    const sys = await initialize({
+      ...options,
+      profile: 'cli'
+    });
 
     try {
       await sys.initialize();

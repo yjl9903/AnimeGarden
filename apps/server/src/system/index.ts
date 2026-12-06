@@ -25,20 +25,17 @@ export * from '../error.ts';
 
 export { type SystemOptions } from './system.ts';
 
-export type System = ISystem<
-  {
-    providers: ProvidersModule;
-    resources: ResourcesModule;
-    tags: TagsModule;
-    subjects: SubjectsModule;
-    users: UsersModule;
-    teams: TeamsModule;
-    collections: CollectionsModule;
-    feed: FeedModule;
-    push: PushModule;
-  },
-  import('./types.ts').ResourcesRpcEventMap
->;
+export type System = ISystem<{
+  providers: ProvidersModule;
+  resources: ResourcesModule;
+  tags: TagsModule;
+  subjects: SubjectsModule;
+  users: UsersModule;
+  teams: TeamsModule;
+  collections: CollectionsModule;
+  feed: FeedModule;
+  push: PushModule;
+}>;
 
 export async function makeSystem(options: SystemOptions) {
   const system: System = new ISystem(options);
@@ -54,7 +51,7 @@ export async function makeSystem(options: SystemOptions) {
   }
 
   try {
-    const profile = options.profile ?? (options.cron ? 'cron' : 'cli');
+    const { profile } = options;
     const { connection, database } = connectDatabase(
       options.postgresUri,
       getDatabaseConnectOptions(profile)

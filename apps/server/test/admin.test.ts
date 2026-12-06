@@ -1,270 +1,226 @@
-import { Hono } from 'hono';
-import { describe, expect, it, vi } from 'vitest';
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
 
-import { defineAdminRoutes } from '../src/server/routes/admin';
+import { serve } from '@hono/node-server';
+import type { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { makeExecutor, makeServer } from '../src/server';
+import { forwardToCron } from '../src/server/routes/admin/cron-client';
 import type { AppEnv } from '../src/server/utils/hono';
+import type { System } from '../src/system';
 
-function createApp(invoke = vi.fn()) {
-  const app = new Hono<AppEnv>();
+const secret = 'test-secret';
+const headers = { authorization: `Bearer ${secret}`, 'content-type': 'application/json' };
+const queueFetch = vi.fn();
+const queueSync = vi.fn();
+const patchResource = vi.fn();
+const getSubject = vi.fn();
+const forceRefreshByProviderId = vi.fn();
+let cron: Hono<AppEnv>;
+let server: Hono<AppEnv>;
+let serverSystem: System;
+const options = { cronUrl: '' };
+const logger = { info: vi.fn(), error: vi.fn() };
+let listener: ReturnType<typeof serve>;
+
+/** Exercise both sets of routes over loopback without Redis or a backing database. */
+beforeAll(async () => {
   const sys = {
-    secret: 'test-secret',
-    rpc: {
-      invoke
-    },
+    secret,
+    initialize: vi.fn(),
+    logger,
+    options: {},
     modules: {
-      providers: {
-        fetchProviders: vi.fn().mockResolvedValue(new Map())
-      }
-    }
-  } as any;
+      providers: { fetchProviders: vi.fn().mockResolvedValue(new Map()) },
+      subjects: { getSubject },
+      resources: { patchResource, details: { deleteRedisCache: vi.fn(), forceRefreshByProviderId } }
+    },
+    notifyRefreshedResources: vi.fn()
+  } as unknown as System;
+  const executor = await makeExecutor(sys, {});
+  vi.spyOn(executor.jobs, 'queueFetch').mockImplementation(queueFetch);
+  vi.spyOn(executor.jobs, 'queueSync').mockImplementation(queueSync);
+  cron = executor.hono;
+  cron.post('/echo', async (c) => c.text(await c.req.text(), 201));
+  listener = serve({ hostname: '127.0.0.1', port: 0, fetch: cron.fetch });
+  await once(listener, 'listening');
+  options.cronUrl = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`;
+  serverSystem = { ...sys, options } as System;
+  server = (await makeServer(serverSystem, {})).hono;
+});
 
-  defineAdminRoutes(sys, app);
+beforeEach(() => {
+  vi.clearAllMocks();
+  getSubject.mockReturnValue({ id: 200 });
+  forceRefreshByProviderId.mockResolvedValue(true);
+  patchResource.mockResolvedValue({
+    changed: true,
+    previous: { subjectId: 100 },
+    resource: { id: 1, provider: 'dmhy', providerId: '723509', title: 'resource', subjectId: 200 }
+  });
+});
 
-  return { app, invoke };
+afterAll(async () => {
+  if (listener) await new Promise<void>((resolve) => listener.close(() => resolve()));
+});
+
+function patch(body: unknown, requestHeaders: HeadersInit = headers) {
+  return server.request('/admin/resources/dmhy/723509', {
+    method: 'PATCH',
+    headers: requestHeaders,
+    body: JSON.stringify(body)
+  });
 }
 
-describe('admin routes', () => {
-  it('queues fetch jobs instead of executing them inline', async () => {
-    const invoke = vi.fn().mockResolvedValue({
-      status: 'OK',
-      mode: 'queued',
-      job: 'fetch',
-      provider: 'dmhy'
-    });
-    const { app } = createApp(invoke);
+describe('admin resource requests over cron HTTP', () => {
+  it('forwards a POST body and returns the original HTTP response', async () => {
+    const response = await forwardToCron(
+      serverSystem,
+      '/echo',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'text/plain' },
+        body: 'plain text'
+      },
+      'echo-test'
+    );
 
-    const response = await app.request('http://localhost/admin/resources/dmhy', {
+    expect(response?.status).toBe(201);
+    expect(response?.headers.get('x-request-id')).toBe('echo-test');
+    expect(await response?.text()).toBe('plain text');
+  });
+
+  it('returns the cron fetch acknowledgement', async () => {
+    const ack = { status: 'OK', job: 'fetch', mode: 'queued', provider: 'dmhy' };
+    queueFetch.mockReturnValue(ack);
+    const response = await server.request('/admin/resources/dmhy', {
       method: 'POST',
-      headers: {
-        authorization: 'Bearer test-secret'
-      }
+      headers
     });
-
     expect(response.status).toBe(202);
-    await expect(response.json()).resolves.toMatchObject({
-      status: 'OK',
-      mode: 'queued',
-      job: 'fetch',
-      provider: 'dmhy'
-    });
-    expect(invoke).toHaveBeenCalledWith('resources.fetch', { provider: 'dmhy' });
+    expect(await response.json()).toEqual(ack);
+    expect(queueFetch).toHaveBeenCalledExactlyOnceWith('dmhy');
   });
 
-  it('queues sync jobs with normalized start and end values', async () => {
-    const invoke = vi.fn().mockResolvedValue({
-      status: 'OK',
-      mode: 'already_running',
-      job: 'sync',
-      provider: 'moe',
-      start: 3,
-      end: 7
-    });
-    const { app } = createApp(invoke);
-
-    const response = await app.request('http://localhost/admin/resources/moe/sync?start=3&end=7', {
+  it('passes the page range to cron and preserves already_running', async () => {
+    const ack = { status: 'OK', job: 'sync', mode: 'already_running', provider: 'moe' };
+    queueSync.mockReturnValue(ack);
+    const response = await server.request('/admin/resources/moe/sync?start=3&end=7', {
       method: 'POST',
-      headers: {
-        authorization: 'Bearer test-secret'
-      }
+      headers
     });
-
     expect(response.status).toBe(202);
-    await expect(response.json()).resolves.toMatchObject({
-      status: 'OK',
-      mode: 'already_running',
-      job: 'sync',
-      provider: 'moe',
-      start: 3,
-      end: 7
-    });
-    expect(invoke).toHaveBeenCalledWith('resources.sync', {
-      provider: 'moe',
-      start: 3,
-      end: 7
-    });
+    expect(await response.json()).toEqual(ack);
+    expect(queueSync).toHaveBeenCalledExactlyOnceWith('moe', { start: 3, end: 7 });
   });
 
-  it('returns 503 when cron is unavailable', async () => {
-    const { app } = createApp(vi.fn().mockResolvedValue(undefined));
-
-    const response = await app.request('http://localhost/admin/resources/ani', {
-      method: 'POST',
-      headers: {
-        authorization: 'Bearer test-secret'
-      }
-    });
-
-    expect(response.status).toBe(503);
-    await expect(response.json()).resolves.toMatchObject({
-      status: 'ERROR',
-      message: 'Cron service unavailable.'
-    });
-  });
-
-  it('patches a resource subject through cron RPC', async () => {
-    const invoke = vi.fn().mockResolvedValue({
+  it('passes subject and detail-only patches to the executor', async () => {
+    const subject = await patch({ subjectId: 200 });
+    expect(subject.status).toBe(200);
+    expect(await subject.json()).toMatchObject({
       status: 'OK',
       changed: true,
-      previous: { subjectId: 100 },
-      resource: {
-        id: 1,
-        provider: 'dmhy',
-        providerId: '723509',
-        title: 'resource',
-        subjectId: 200
+      previous: { subjectId: 100 }
+    });
+    expect(patchResource).toHaveBeenCalledExactlyOnceWith('dmhy', '723509', { subjectId: 200 });
+
+    const detail = await patch({ detail: true });
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toMatchObject({ status: 'OK', detailRefreshed: true });
+    expect(forceRefreshByProviderId).toHaveBeenCalledExactlyOnceWith('dmhy', '723509');
+  });
+
+  it('returns domain 404s from cron', async () => {
+    getSubject.mockReturnValueOnce(undefined);
+    const subject = await patch({ subjectId: 999 });
+    expect(subject.status).toBe(404);
+    expect(await subject.json()).toMatchObject({ code: 'SUBJECT_NOT_FOUND' });
+
+    patchResource.mockResolvedValueOnce(undefined);
+    const resource = await patch({ subjectId: 200 });
+    expect(resource.status).toBe(404);
+    expect(await resource.json()).toMatchObject({ code: 'RESOURCE_NOT_FOUND' });
+  });
+
+  it('validates the patch even when cron is unavailable', async () => {
+    const saved = options.cronUrl;
+    options.cronUrl = '';
+    try {
+      for (const body of [{ subjectId: 0 }, {}, { detail: false }, { title: 'unsupported' }]) {
+        expect((await patch(body)).status).toBe(400);
       }
-    });
-    const { app } = createApp(invoke);
-
-    const response = await app.request('http://localhost/admin/resources/dmhy/723509', {
-      method: 'PATCH',
-      headers: {
-        authorization: 'Bearer test-secret',
-        'content-type': 'application/json'
-      },
-      body: JSON.stringify({ subjectId: 200 })
-    });
-
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({
-      status: 'OK',
-      changed: true,
-      previous: { subjectId: 100 },
-      resource: {
-        provider: 'dmhy',
-        providerId: '723509',
-        subjectId: 200
-      }
-    });
-    expect(invoke).toHaveBeenCalledWith('resources.patch', {
-      provider: 'dmhy',
-      providerId: '723509',
-      patch: { subjectId: 200 }
-    });
-  });
-
-  it('accepts a detail-only resource patch', async () => {
-    const invoke = vi.fn().mockResolvedValue({
-      status: 'OK',
-      changed: false,
-      previous: { subjectId: 100 },
-      resource: {
-        id: 1,
-        provider: 'dmhy',
-        providerId: '723509',
-        title: 'resource',
-        subjectId: 100
-      },
-      detailRefreshed: true
-    });
-    const { app } = createApp(invoke);
-
-    const response = await app.request('http://localhost/admin/resources/dmhy/723509', {
-      method: 'PATCH',
-      headers: {
-        authorization: 'Bearer test-secret',
-        'content-type': 'application/json'
-      },
-      body: JSON.stringify({ detail: true })
-    });
-
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({
-      status: 'OK',
-      changed: false,
-      detailRefreshed: true
-    });
-    expect(invoke).toHaveBeenCalledWith('resources.patch', {
-      provider: 'dmhy',
-      providerId: '723509',
-      patch: { detail: true }
-    });
-  });
-
-  it('rejects an invalid subject patch before invoking cron', async () => {
-    const { app, invoke } = createApp();
-
-    const response = await app.request('http://localhost/admin/resources/dmhy/723509', {
-      method: 'PATCH',
-      headers: {
-        authorization: 'Bearer test-secret',
-        'content-type': 'application/json'
-      },
-      body: JSON.stringify({ subjectId: 0 })
-    });
-
-    expect(response.status).toBe(400);
-    expect(invoke).not.toHaveBeenCalled();
-  });
-
-  it('rejects empty and unsupported resource patches', async () => {
-    const { app, invoke } = createApp();
-
-    for (const body of [{}, { detail: false }, { title: 'unsupported' }]) {
-      const response = await app.request('http://localhost/admin/resources/dmhy/723509', {
-        method: 'PATCH',
-        headers: {
-          authorization: 'Bearer test-secret',
-          'content-type': 'application/json'
-        },
-        body: JSON.stringify(body)
-      });
-      expect(response.status).toBe(400);
+      expect((await patch({ subjectId: 200 })).status).toBe(503);
+    } finally {
+      options.cronUrl = saved;
     }
-
-    expect(invoke).not.toHaveBeenCalled();
+    expect(patchResource).not.toHaveBeenCalled();
   });
 
-  it('maps missing resources and subjects to 404', async () => {
-    const invoke = vi.fn().mockResolvedValue({
-      status: 'ERROR',
-      code: 'SUBJECT_NOT_FOUND',
-      message: 'Subject 999 not found'
-    });
-    const { app } = createApp(invoke);
-
-    const response = await app.request('http://localhost/admin/resources/dmhy/723509', {
-      method: 'PATCH',
-      headers: {
-        authorization: 'Bearer test-secret',
-        'content-type': 'application/json'
-      },
-      body: JSON.stringify({ subjectId: 999 })
-    });
-
-    expect(response.status).toBe(404);
-    await expect(response.json()).resolves.toMatchObject({ code: 'SUBJECT_NOT_FOUND' });
+  it('requires authentication on both hops and exposes only the role-specific prefix', async () => {
+    expect((await patch({ subjectId: 200 }, {})).status).toBe(401);
+    const path = '/internal/cron/resources/ani';
+    expect((await cron.request(path, { method: 'POST' })).status).toBe(401);
+    for (const suffix of ['resources/ani', 'providers']) {
+      expect(
+        (await server.request(`/internal/cron/${suffix}`, { method: 'POST', headers })).status
+      ).toBe(404);
+      expect((await cron.request(`/admin/${suffix}`, { method: 'POST', headers })).status).toBe(
+        404
+      );
+    }
+    expect(queueFetch).not.toHaveBeenCalled();
   });
 
-  it('returns 503 when cron is unavailable for a subject patch', async () => {
-    const { app } = createApp(vi.fn().mockResolvedValue(undefined));
+  it('serves provider metadata under the respective management prefixes', async () => {
+    for (const [app, path] of [
+      [server, '/admin/providers'],
+      [cron, '/internal/cron/providers']
+    ] as const) {
+      expect((await app.request(path, { method: 'POST' })).status).toBe(401);
+      const response = await app.request(path, { method: 'POST', headers });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ status: 'OK', providers: {} });
+    }
+  });
 
-    const response = await app.request('http://localhost/admin/resources/dmhy/723509', {
-      method: 'PATCH',
-      headers: {
-        authorization: 'Bearer test-secret',
-        'content-type': 'application/json'
-      },
-      body: JSON.stringify({ subjectId: 200 })
+  it('preserves a cron application error without a client-side error code mapping', async () => {
+    const error = { status: 'ERROR', code: 'JOB_CONFLICT' };
+    queueFetch.mockImplementationOnce(() => {
+      throw new HTTPException(409, { res: Response.json(error, { status: 409 }) });
     });
+    const response = await server.request('/admin/resources/ani', { method: 'POST', headers });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual(error);
+  });
 
+  it('forwards the cron response body and headers intact', async () => {
+    const body = 'Queue busy.\nTry again later.\n';
+    queueFetch.mockImplementationOnce(() => {
+      throw new HTTPException(429, {
+        res: new Response(body, { status: 429, headers: { 'retry-after': '15' } })
+      });
+    });
+    const response = await server.request('/admin/resources/ani', { method: 'POST', headers });
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toBe('15');
+    expect(await response.text()).toBe(body);
+  });
+
+  it('maps upstream failures to 503 without retrying writes', async () => {
+    queueFetch.mockImplementationOnce(() => {
+      throw new Error('job failed');
+    });
+    const response = await server.request('/admin/resources/ani', {
+      method: 'POST',
+      headers
+    });
     expect(response.status).toBe(503);
-    await expect(response.json()).resolves.toMatchObject({
+    expect(await response.json()).toEqual({
       status: 'ERROR',
       message: 'Cron service unavailable.'
     });
-  });
-
-  it('requires admin bearer authentication for subject patches', async () => {
-    const { app, invoke } = createApp();
-
-    const response = await app.request('http://localhost/admin/resources/dmhy/723509', {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ subjectId: 200 })
-    });
-
-    expect(response.status).toBe(401);
-    expect(invoke).not.toHaveBeenCalled();
+    expect(queueFetch).toHaveBeenCalledTimes(1);
   });
 });

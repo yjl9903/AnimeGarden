@@ -88,7 +88,7 @@ function createPartyModule(PartyModule: typeof UsersModule | typeof TeamsModule)
   const transaction = vi.fn(async (callback) => callback(tx));
   const module = new PartyModule(
     {
-      options: { cron: true },
+      options: { profile: 'cron' },
       database: {
         select: sqlDatabase.select.bind(sqlDatabase),
         query: { users: { findMany }, teams: { findMany } },

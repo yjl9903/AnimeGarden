@@ -20,7 +20,7 @@
 
 ## 工具链约定
 
-- 本地开发、CI 和 Docker 使用 Node.js 26.12.1；包的最低运行要求仍为 Node.js 24。根目录 `package.json` 的 `packageManager` 字段固定 pnpm 12.15.0，GitHub Actions 和 Docker 构建均读取该字段。
+- 本地开发和 CI 的 Node.js 版本由 `.node-version` 指定，Web 和 Server 镜像的 Node.js 版本由各自 Dockerfile 的 `FROM` 指定。包的最低运行要求为 Node.js 24。根目录 `package.json` 的 `packageManager` 字段固定 pnpm 版本，GitHub Actions 和 Docker 构建均读取该字段。
 - 类型检查和声明文件构建统一使用 TypeScript 6.0.3；待社区构建工具兼容后再评估升级 TypeScript 7。
 - pnpm 的工作区和安装策略配置集中维护在根目录 `pnpm-workspace.yaml`。
 - `pnpm-lock.yaml` 同时记录 pnpm 自身的版本与平台包，以及工作区依赖；升级包管理器时一并提交自动生成的锁文件变更。

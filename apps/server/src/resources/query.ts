@@ -107,7 +107,7 @@ export class QueryManager {
   }
 
   public async initialize() {
-    if (!this.system.options.cron) {
+    if (this.system.options.profile !== 'cron') {
       this.find(
         {
           preset: 'bangumi',

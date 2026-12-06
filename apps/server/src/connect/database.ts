@@ -57,7 +57,7 @@ const DATABASE_PROFILE_CONNECTION_OPTIONS: Record<
   }
 };
 
-export function getDatabaseConnectOptions(profile: SystemProfile = 'cli'): ConnectDatabaseOptions {
+export function getDatabaseConnectOptions(profile: SystemProfile): ConnectDatabaseOptions {
   return {
     ...DATABASE_POOL_OPTIONS,
     connection: {

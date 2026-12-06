@@ -215,7 +215,7 @@ describe('query cache garbage collection', () => {
   it('keeps scheduling task GC after a failed run', async () => {
     vi.useFakeTimers();
     const { manager } = createManager();
-    (manager.system as any).options.cron = true;
+    (manager.system as any).options.profile = 'cron';
     (manager.findFromRedis as any).startGC = vi.fn();
     (manager.findFromRedis as any).stopGC = vi.fn();
 
@@ -234,7 +234,7 @@ describe('query cache garbage collection', () => {
   it('keeps scheduling string pool cleanup after a failed run', async () => {
     vi.useFakeTimers();
     const { manager } = createManager();
-    (manager.system as any).options.cron = true;
+    (manager.system as any).options.profile = 'cron';
     (manager.findFromRedis as any).startGC = vi.fn();
     (manager.findFromRedis as any).stopGC = vi.fn();
 

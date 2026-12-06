@@ -6,16 +6,6 @@ export const anonymous = 'anonymous';
 export const NOTIFY_CHANNEL = `notify-resources`;
 
 /**
- * 调用 cron 服务的命令
- */
-export const RPC_INVOKE_CHANNEL = `invoke-rpc`;
-
-/**
- * 响应 cron 服务的命令
- */
-export const RPC_REPLY_CHANNEL = `reply-rpc`;
-
-/**
  * 最大同时存活缓存任务个数
  */
 export const MAX_RESOURCES_TASK_COUNT = 100;

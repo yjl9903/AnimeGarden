@@ -9,15 +9,14 @@ primary_region = 'lax'
 [build]
 dockerfile = 'Dockerfile'
 
-[build.args]
-NODE_VERSION = '26.12.1'
+[env]
 APP_HOST = 'animes.garden'
-FEED_HOST = 'api.animes.garden'
 TELEGRAM_CHAT_ID = '-1003904271816'
 KEEPSHARE_ID = 'gv78k1oi'
+CRON_URL = 'http://cron.process.animegarden-server-production.internal:3000'
 
 [processes]
-cron = 'node apps/server/cli.mjs cron'
+cron = 'node apps/server/cli.mjs cron --host fly-local-6pn'
 server = './apps/server/manager.sh start'
 
 [http_service]

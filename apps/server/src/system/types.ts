@@ -1,7 +1,5 @@
 import type { ProviderType } from '@animegarden/client';
 
-import type { RpcEventMap } from './rpc.ts';
-
 export interface Notification {
   /** The committed subject snapshot changed; reload from Postgres. */
   subjects?: boolean;
@@ -41,13 +39,8 @@ export interface ResourcesAdminAck {
   provider: ProviderType;
 }
 
-export interface ResourcesFetchRpcPayload {
-  provider: ProviderType;
-}
-
-export interface ResourcesSyncRpcPayload {
-  provider: ProviderType;
-
+/** Page range for a provider sync job. */
+export interface ResourcesSyncRange {
   start: number;
 
   end: number;
@@ -60,7 +53,8 @@ export interface ResourcePatch {
   detail?: true;
 }
 
-export interface ResourcePatchRpcPayload {
+/** Validated resource change submitted to the cron executor. */
+export interface ResourcePatchRequest {
   provider: ProviderType;
 
   providerId: string;
@@ -93,18 +87,3 @@ export interface ResourcePatchError {
 }
 
 export type ResourcePatchAck = ResourcePatchSuccess | ResourcePatchError;
-
-export interface ResourcesRpcEventMap extends RpcEventMap {
-  'resources.fetch': {
-    payload: ResourcesFetchRpcPayload;
-    reply: ResourcesAdminAck;
-  };
-  'resources.sync': {
-    payload: ResourcesSyncRpcPayload;
-    reply: ResourcesAdminAck;
-  };
-  'resources.patch': {
-    payload: ResourcePatchRpcPayload;
-    reply: ResourcePatchAck;
-  };
-}

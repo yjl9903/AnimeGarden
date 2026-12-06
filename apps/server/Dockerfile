@@ -5,17 +5,7 @@ FROM platformatic/node-caged:26.13.0-slim AS base
 
 LABEL fly_launch_runtime="Node.js"
 
-ARG APP_HOST=animes.garden
-ARG FEED_HOST=api.animes.garden
-
-ARG HOST=0.0.0.0
-ARG PORT=3000
-
-# Set environment variables
-ENV CI=true NODE_ENV="production" \
-    TZ=Asia/Shanghai \
-    HOST=${HOST} PORT=${PORT} \
-    APP_HOST=${APP_HOST} FEED_HOST=${FEED_HOST}
+ENV CI=true NODE_ENV="production" TZ=Asia/Shanghai
 
 # Node.js app lives here
 WORKDIR /app
@@ -58,17 +48,7 @@ RUN pnpm run build:server && pnpm prune --prod --ignore-scripts
 # Final stage for app image
 FROM base
 
-# Declare args
-ARG HOST=0.0.0.0
-ARG PORT=3000
-
-ARG TELEGRAM_CHAT_ID
-ARG KEEPSHARE_ID
-
-# Set environment variables
-ENV HOST=${HOST} PORT=${PORT} \
-    TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID} \
-    KEEPSHARE_ID=${KEEPSHARE_ID}
+ENV HOST=0.0.0.0 PORT=3000
 
 # Copy built application
 COPY --from=build /app /app

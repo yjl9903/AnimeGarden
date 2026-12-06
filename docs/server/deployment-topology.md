@@ -9,7 +9,7 @@
 | 入口                                            | Fly app                         | 代码目录      | 暴露范围 | 说明                                                         |
 | ----------------------------------------------- | ------------------------------- | ------------- | -------- | ------------------------------------------------------------ |
 | `https://animes.garden`                         | `animegarden-web-production`    | `apps/web`    | 公网     | 网站页面入口，运行 Web app                                   |
-| `http://animegarden-server-production.flycast/` | `animegarden-server-production` | `apps/server` | Fly 内网 | Web app 通过内网 RPC / HTTP 调用的后端服务，不直接对公网暴露 |
+| `http://animegarden-server-production.flycast/` | `animegarden-server-production` | `apps/server` | Fly 内网 | Web app 通过内网 HTTP 调用的后端服务，不直接对公网暴露 |
 | `https://api.animes.garden`                     | `animegarden-feed-production`   | `apps/server` | 公网     | 独立 public API 服务                                         |
 
 ## Web 配置关系
@@ -18,6 +18,25 @@
 
 - `WEB_SERVER_URL` 指向 `animegarden-server-production.flycast`，供 Web app 服务端渲染和 loader 访问内网后端。
 - `FEED_HOST` 指向 `api.animes.garden`，用于浏览器侧和页面展示的公开 API / feed 地址。
+
+Web 的 `APP_HOST`、`FEED_HOST`、`WEB_SERVER_URL`、`KEEPSHARE_ID`、`UMAMI_HOST` 和 `UMAMI_ID` 由 Vite 在构建时读取。修改这些值后需要重新构建 Web 镜像。
+
+Server 和 Feed 的 `APP_HOST`、`TELEGRAM_CHAT_ID`、`KEEPSHARE_ID` 和 `CRON_URL` 由 Fly 的 `[env]` 在进程启动时注入。两者可复用同一后端镜像。
+
+## Server 调用 cron
+
+内网 server 和 public API 的资源管理请求都通过 `CRON_URL` 直连 cron。两个 Fly app 的配置均指向
+`http://cron.process.animegarden-server-production.internal:3000`。cron 监听 `fly-local-6pn`
+私网 IPv6 地址，只有 server 进程组接入 Fly HTTP 入口。
+
+抓取、同步和手动修正经受 Bearer 鉴权的 `/internal/cron/resources/*` 执行。两个 app 需要配置
+相同的 `ADMIN_SECRET`（兼容 `SECRET`）。server 直接转发 cron 的业务响应。
+内网连接失败、服务间鉴权失败或 cron 返回 5xx 时，server 返回 503。写请求不自动重试。
+定时任务在 cron 本机执行。资源变更仍通过 Redis 的 `notify-resources` 广播给各读取进程。
+
+本地可用 `cron --host 127.0.0.1 --port 3001` 启动执行器，再用
+`start --port 8080 --cron-url http://127.0.0.1:3001` 启动 server，两者使用相同的管理密钥。
+首次发布涉及 cron、server 和 feed。新旧版本混跑期间，手动资源管理请求可能返回 503。
 
 ## 前端发布后的 CDN 缓存清理
 
@@ -53,7 +72,7 @@ test 环境和 server/feed job 不执行清理。Web job 不取消正在执行�
 排查线上可用性时，需要分别观察：
 
 - `animegarden-web-production`：页面请求、SSR、静态资源、Web 健康检查。
-- `animegarden-server-production`：Web 内网后端、资源查询、详情查询、cron RPC 相关链路；health check timeout 为 30 秒，避免慢查询高峰时 10 秒探活误判。
+- `animegarden-server-production`：Web 内网后端、资源查询、详情查询、cron 内网 HTTP 调用；health check timeout 为 30 秒，避免慢查询高峰时 10 秒探活误判。
 - `animegarden-feed-production`：`api.animes.garden` public API 和 feed 链路。
 
 常用 Fly CLI 只读命令：

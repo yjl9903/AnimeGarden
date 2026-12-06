@@ -6,9 +6,8 @@ import type {
   Notification,
   ResourcePatchAck,
   ResourcesAdminAck,
-  ResourcesFetchRpcPayload,
-  ResourcePatchRpcPayload,
-  ResourcesSyncRpcPayload
+  ResourcePatchRequest,
+  ResourcesSyncRange
 } from '../system/types.ts';
 
 import type { NewResource } from './types.ts';
@@ -103,11 +102,7 @@ export async function runFetchJob(sys: System, platform: ProviderType) {
   }
 }
 
-export async function runSyncJob(
-  sys: System,
-  platform: ProviderType,
-  options: Pick<ResourcesSyncRpcPayload, 'start' | 'end'>
-) {
+export async function runSyncJob(sys: System, platform: ProviderType, options: ResourcesSyncRange) {
   sys.logger.info(`Start syncing ${platform} resources`, options);
 
   try {
@@ -162,7 +157,8 @@ export async function runSyncJob(
   }
 }
 
-class ResourcesJobCoordinator {
+/** Shares per-provider job exclusion between HTTP requests and scheduled runs. */
+export class ResourcesJobCoordinator {
   private readonly running = new Map<ProviderType, 'fetch' | 'sync'>();
 
   private readonly system: System;
@@ -175,10 +171,7 @@ class ResourcesJobCoordinator {
     return this.queue(provider, 'fetch', () => runFetchJob(this.system, provider));
   }
 
-  public queueSync(
-    provider: ProviderType,
-    options: Pick<ResourcesSyncRpcPayload, 'start' | 'end'>
-  ): ResourcesAdminAck {
+  public queueSync(provider: ProviderType, options: ResourcesSyncRange): ResourcesAdminAck {
     return this.queue(provider, 'sync', () => runSyncJob(this.system, provider, options));
   }
 
@@ -213,7 +206,7 @@ class ResourcesJobCoordinator {
 /** Applies a validated manual subject correction and broadcasts the resource change. */
 export async function patchResource(
   sys: System,
-  payload: ResourcePatchRpcPayload
+  payload: ResourcePatchRequest
 ): Promise<ResourcePatchAck> {
   const subjectId = payload.patch.subjectId;
   if (subjectId !== undefined && !sys.modules.subjects.getSubject(subjectId)) {
@@ -269,22 +262,4 @@ export async function patchResource(
     ...result,
     ...(detailRefreshed === undefined ? {} : { detailRefreshed })
   };
-}
-
-export function registerResourcesJobRpc(sys: System) {
-  const coordinator = new ResourcesJobCoordinator(sys);
-
-  sys.rpc.define('resources.fetch', async (payload: ResourcesFetchRpcPayload) => {
-    return coordinator.queueFetch(payload.provider);
-  });
-
-  sys.rpc.define('resources.sync', async (payload: ResourcesSyncRpcPayload) => {
-    return coordinator.queueSync(payload.provider, payload);
-  });
-
-  sys.rpc.define('resources.patch', async (payload: ResourcePatchRpcPayload) => {
-    return await patchResource(sys, payload);
-  });
-
-  return coordinator;
 }
