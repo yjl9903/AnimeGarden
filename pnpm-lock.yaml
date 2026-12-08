@@ -475,8 +475,8 @@ importers:
         specifier: 1.2.30
         version: 1.2.30
       '@iconify-json/devicon':
-        specifier: 1.2.88
-        version: 1.2.88
+        specifier: 1.2.89
+        version: 1.2.89
       '@iconify-json/fluent':
         specifier: 1.2.62
         version: 1.2.62
@@ -493,8 +493,8 @@ importers:
         specifier: 1.2.21
         version: 1.2.21
       '@iconify-json/simple-icons':
-        specifier: 1.2.105
-        version: 1.2.105
+        specifier: 1.2.106
+        version: 1.2.106
       '@iconify-json/solar':
         specifier: 1.2.18
         version: 1.2.18
@@ -1972,8 +1972,8 @@ packages:
   '@iconify-json/carbon@1.2.30':
     resolution: {integrity: sha512-54GoLfi17qzhbdwOAbYvzpRBz2QNYAekghLyEHv1GpQN/Jmd3c/la8T71109n8lfmyWknPcLi/+OTAIT1VL0IA==}
 
-  '@iconify-json/devicon@1.2.88':
-    resolution: {integrity: sha512-PFJpYZ9HkV12p+kd60+xp42I0Gm8JnCMWtTQ1zZaZk9OR44ozEQRhMhtPMTCveHm0ujwtKhLs0Zy5t+xCdqTVw==}
+  '@iconify-json/devicon@1.2.89':
+    resolution: {integrity: sha512-KxV7lHS5Rd6yEXNhckz+c1TdeqaMFSFMd4c/9VR0Hx3I/8v8bk3AeZEAElPvIlcjs188B/gszIMEpbzXyELzVQ==}
 
   '@iconify-json/fluent@1.2.62':
     resolution: {integrity: sha512-KCwk3D5pjLPjOWRkCKCndVNHqMVzgpBPQppumZu3vnrFKJ3eg1AVsWmNmF1w4zC7HzC1CMAByr/8Fzs5CYIoRA==}
@@ -1990,8 +1990,8 @@ packages:
   '@iconify-json/proicons@1.2.21':
     resolution: {integrity: sha512-yLpxB0mQhtcUwglmdWpIhQb6MaW2+FA9Fd+ZeU1/VMGkugVgwj/6jgYHhxsyAdOk9DytkXUoWV5CIWBRrYW0aA==}
 
-  '@iconify-json/simple-icons@1.2.105':
-    resolution: {integrity: sha512-HREIGvLmk33bCRtvFk4wFScBmiv1SkcQ0ofU3lyGq2NTWgDiT9rkxMd4NtldpgHtvnLPs1Aikzf1gJC2hQeDLA==}
+  '@iconify-json/simple-icons@1.2.106':
+    resolution: {integrity: sha512-vN9TaRtJC/tF+reZQplrgRjHn3M88End8R0+vX6Oe+eY9j+MkM+PZoLKOe/F3azT3F4mMeYZUCcMzIC66uSrSA==}
 
   '@iconify-json/solar@1.2.18':
     resolution: {integrity: sha512-eF1s/laFsO8l/5a//vrfaCUfiDsuKPpZ1/rWhO0th2EOu9UvxOlRyMw4Ivik6EJgguz6+/NJuepSbPVOm666rg==}
@@ -8862,7 +8862,7 @@ snapshots:
     dependencies:
       '@iconify/types': 2.0.0
 
-  '@iconify-json/devicon@1.2.88':
+  '@iconify-json/devicon@1.2.89':
     dependencies:
       '@iconify/types': 2.0.0
 
@@ -8886,7 +8886,7 @@ snapshots:
     dependencies:
       '@iconify/types': 2.0.0
 
-  '@iconify-json/simple-icons@1.2.105':
+  '@iconify-json/simple-icons@1.2.106':
     dependencies:
       '@iconify/types': 2.0.0
 
