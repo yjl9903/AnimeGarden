@@ -82,7 +82,7 @@ export const examples = [
 ];
 
 /** Specs extracted from resource titles and file lists verified on 2026-10-23. */
-export const demoResources = [
+export const DEMO_RESOURCES = [
   {
     provider: 'dmhy',
     providerId: '716882',

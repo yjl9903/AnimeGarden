@@ -7,12 +7,6 @@ const { setCacheControl, setErrorResponse } = vi.hoisted(() => ({
   setErrorResponse: vi.fn()
 }));
 
-// Exercise the published detail behavior independently of the current site setting.
-vi.mock(import('../src/utils/constants'), async (original) => ({
-  ...(await original()),
-  RESOURCE_DETAIL_PAGES_ENABLED: true
-}));
-
 vi.mock('~/pages/detail.$provider.$providerId/route', () => ({ default: () => null }));
 vi.mock('~/pages/collection.$hash/route', () => ({ default: () => null }));
 vi.mock('~/pages/subject.$subject.($page)/route', () => ({ default: () => null }));
@@ -44,7 +38,7 @@ describe('HTML not-found routes', () => {
     expect(isNotFound(error)).toBe(true);
     expect(error).toMatchObject({
       data: { kind: 'page' },
-      headers: { 'Cache-Control': 'no-store' }
+      headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' }
     });
   });
 
@@ -56,7 +50,7 @@ describe('HTML not-found routes', () => {
       })
     );
     const queryClient = {
-      ensureQueryData: vi.fn(async (options: { queryKey: readonly unknown[] }) =>
+      query: vi.fn(async (options: { queryKey: readonly unknown[] }) =>
         options.queryKey[1] === 'detail'
           ? { ok: false, code: 'NOT_FOUND', resource: undefined }
           : { ok: true, calendar: [] }
@@ -71,12 +65,15 @@ describe('HTML not-found routes', () => {
 
     expect(isNotFound(unsupported)).toBe(true);
     expect(isNotFound(missing)).toBe(true);
-    expect(missing).toMatchObject({ data: { kind: 'resource' } });
+    expect(missing).toMatchObject({
+      data: { kind: 'resource' },
+      headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' }
+    });
   });
 
   it('does not convert upstream detail failures into 404s', async () => {
     const queryClient = {
-      ensureQueryData: vi.fn(async (options: { queryKey: readonly unknown[] }) =>
+      query: vi.fn(async (options: { queryKey: readonly unknown[] }) =>
         options.queryKey[1] === 'detail'
           ? { ok: false, code: 'SERVER_ERROR', resource: undefined }
           : { ok: true, calendar: [] }
@@ -90,7 +87,7 @@ describe('HTML not-found routes', () => {
     );
 
     expect(isNotFound(error)).toBe(false);
-    expect(error).toBeInstanceOf(Error);
+    expect(error).toEqual(new Error('Failed loading resource detail: dmhy:unavailable'));
   });
 
   it('distinguishes missing collections from collection service failures', async () => {

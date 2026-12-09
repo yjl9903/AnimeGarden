@@ -11,12 +11,6 @@ import {
   handleSitemapRequest
 } from '../src/sitemap/index.server';
 
-// Exercise the published detail behavior independently of the current site setting.
-vi.mock(import('../src/utils/constants'), async (original) => ({
-  ...(await original()),
-  RESOURCE_DETAIL_PAGES_ENABLED: true
-}));
-
 vi.mock('@animegarden/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@animegarden/client')>();
 
@@ -125,6 +119,34 @@ describe('sitemap server routes', () => {
       undefined,
       expect.objectContaining({ baseURL: 'https://api.animes.garden/', retry: 5 })
     );
+  });
+
+  it('revalidates a monthly ETag as individual resources disappear and return', async () => {
+    const url = 'https://animes.garden/sitemap-2020-01.xml';
+    const month = (ids: string[]) =>
+      vi.mocked(fetchAPI).mockResolvedValueOnce({
+        resources: ids.map((providerId) => ({ provider: 'dmhy', providerId }))
+      });
+    month(['123', '456']);
+    const warm = await handleSitemapHeadRequest(new Request(url, { method: 'HEAD' }));
+    const conditional = new Request(url, {
+      method: 'HEAD',
+      headers: { 'If-None-Match': warm.headers.get('etag')! }
+    });
+    month(['456']);
+    const changed = await handleSitemapHeadRequest(conditional);
+    expect(changed.status).toBe(200);
+    expect(changed.headers.get('etag')).not.toBe(warm.headers.get('etag'));
+    month(['456']);
+    const partial = await (await handleSitemapRequest(new Request(url))).text();
+    expect(partial).toContain('/dmhy/456');
+    expect(partial).not.toContain('/dmhy/123');
+    month([]);
+    const empty = await handleSitemapRequest(new Request(url));
+    expect(empty.status).toBe(200);
+    expect(await empty.text()).toMatch(/<urlset[^>]*><\/urlset>/);
+    month(['123', '456']);
+    expect((await handleSitemapHeadRequest(conditional)).status).toBe(304);
   });
 
   it('maps calendar seasons', async () => {

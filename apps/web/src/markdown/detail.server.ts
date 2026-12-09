@@ -1,6 +1,7 @@
-import { SupportProviders, fetchResourceDetail, type ProviderType } from '@animegarden/client';
+import { fetchResourceDetail, SupportProviders, type ProviderType } from '@animegarden/client';
 import { normalizeDescription } from '@animegarden/scraper';
 
+import { isDetailHidden } from '~/query/detail';
 import { buildDetailPageSeo } from '~/pages/detail.$provider.$providerId/seo';
 import { getSubjectById } from '~/query/subject.server';
 import { formatChinaTime } from '~/utils/date';
@@ -30,12 +31,11 @@ export async function renderDetailMarkdown(
   }
 
   const resp = await fetchResourceDetail(provider as ProviderType, providerId, getFetchOptions());
-  if (!resp.ok) {
-    if (resp.code === 'NOT_FOUND') {
-      return errorMarkdown('资源不存在', '请求的资源不存在。', 404);
-    }
-    throw resp.error;
+  if (!resp.ok && resp.code !== 'NOT_FOUND') throw resp.error;
+  if (!resp.ok || isDetailHidden(resp.resource)) {
+    return errorMarkdown('页面不存在', '请求的资源不存在', 404);
   }
+
   if (!resp.detail) throw new Error('获取资源详情失败');
 
   const resource = resp.resource;

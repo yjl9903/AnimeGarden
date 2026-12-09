@@ -68,7 +68,7 @@ describe('resources route loader', () => {
         Route.options.headers!({ match: { error } } as Parameters<
           NonNullable<typeof Route.options.headers>
         >[0])
-      ).toEqual({ 'Cache-Control': 'no-store' });
+      ).toEqual({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' });
       expect(Route.options.notFoundComponent).toBeDefined();
     }
   );

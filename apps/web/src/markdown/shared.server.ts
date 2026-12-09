@@ -7,7 +7,7 @@ import type {
 
 import { FEED_HOST, WEB_SERVER_URL, APP_HOST } from '~build/env';
 
-import { RESOURCE_DETAIL_PAGES_ENABLED } from '~/utils/constants';
+import { isDetailHidden } from '@/query/detail';
 import { formatChinaTime } from '~/utils/date';
 import { ResponseCacheControl } from '~/utils/response';
 import { parseSize } from '~/utils/string';
@@ -27,7 +27,12 @@ export function getFetchOptions(timeout = 30_000): FetchOptions {
   return {
     baseURL: WEB_SERVER_URL || `https://${FEED_HOST}/`,
     retry: 0,
-    timeout
+    timeout,
+    fetch(input, init) {
+      const url = new URL(typeof input === 'string' ? input : input.url);
+      url.searchParams.set('internal', 'true');
+      return fetch(typeof input === 'string' ? url.href : new Request(url, input), init);
+    }
   };
 }
 
@@ -65,6 +70,10 @@ export function markdownResponse(result: MarkdownResult, request: Request) {
     Vary: 'Accept',
     'x-markdown-tokens': String(estimateTokens(result.body))
   });
+
+  if (result.status === 404) {
+    headers.set('X-Robots-Tag', 'noindex');
+  }
 
   return new Response(request.method === 'HEAD' ? null : result.body, {
     status: result.status ?? 200,
@@ -104,16 +113,19 @@ export function link(label: string, href: string) {
   return `[${escapeMarkdown(label)}](${href.replace(/\)/g, '%29')})`;
 }
 
-export function resourceUrl(resource: Pick<Resource, 'provider' | 'providerId'>) {
-  return `${siteOrigin}/detail/${resource.provider}/${resource.providerId}`;
+export function resourceUrl(resource: { provider: string; providerId: string }) {
+  return `${siteOrigin}/detail/${resource.provider}/${encodeURIComponent(resource.providerId)}`;
 }
 
-// 暂时下架：列表与演示表共用此处；恢复 Web 开关后，标题重新链接到站内详情。
-export function resourceLink(label: string, resource: Pick<Resource, 'provider' | 'providerId'>) {
-  return RESOURCE_DETAIL_PAGES_ENABLED ? link(label, resourceUrl(resource)) : escapeMarkdown(label);
+/** Preserve the label in Markdown lists when its Web detail page is hidden. */
+export function resourceLink(
+  label: string,
+  resource: { provider: string; providerId: string; isDetailHidden?: boolean }
+) {
+  return isDetailHidden(resource) ? escapeMarkdown(label) : link(label, resourceUrl(resource));
 }
 
-export function formatResource(resource: Resource<{ tracker: true; metadata: true }>) {
+export function formatResource(resource: Resource<{ tracker: true }>) {
   const parts = [
     resourceLink(resource.title, resource),
     escapeMarkdown(resource.type),
@@ -126,7 +138,7 @@ export function formatResource(resource: Resource<{ tracker: true; metadata: tru
   return listItem(parts.join(' · '));
 }
 
-export function formatResources(resources: Resource<{ tracker: true; metadata: true }>[]) {
+export function formatResources(resources: Resource<{ tracker: true }>[]) {
   if (!resources.length) return '暂无资源。\n\n';
   return resources.map(formatResource).join('') + '\n';
 }

@@ -1,16 +1,19 @@
-import { Link } from '@tanstack/react-router';
 import type { ComponentProps } from 'react';
 
-import { RESOURCE_DETAIL_PAGES_ENABLED } from '~/utils/constants';
+import { Link } from '@tanstack/react-router';
+
+import { isDetailHidden } from '~/query/detail';
 
 type Props = Pick<ComponentProps<'a'>, 'children' | 'onClick' | 'className' | 'aria-label'> & {
-  resource: { provider: string; providerId: string };
+  resource: { provider: string; providerId: string; isDetailHidden?: boolean };
   hideWhenUnavailable?: boolean;
 };
 
-/** 暂时下架时保留文字，隐藏独立的详情按钮。恢复由 Web 常量控制。 */
+/** Keep the label when an administrator hides the detail page. */
 export function ResourceDetailLink({ resource, hideWhenUnavailable, children, ...props }: Props) {
-  if (!RESOURCE_DETAIL_PAGES_ENABLED) return hideWhenUnavailable ? null : children;
+  if (isDetailHidden(resource)) {
+    return hideWhenUnavailable ? null : children;
+  }
 
   return (
     <Link

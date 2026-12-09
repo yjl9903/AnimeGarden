@@ -21,8 +21,9 @@ import type {
 } from './types.ts';
 
 import type { FoundResource } from './query.ts';
-import { QueryManager, RESOURCE_SELECTOR } from './query.ts';
+
 import { DetailsManager } from './details.ts';
+import { QueryManager, RESOURCE_SELECTOR } from './query.ts';
 import { buildTitleSearchSql, transformNewResources } from './transform.ts';
 
 export * from './types.ts';
@@ -162,6 +163,31 @@ export class ResourcesModule extends Module<System['modules']> {
       const resource = rowMap.get(id);
       return resource ? [resource] : [];
     });
+  }
+
+  /** Read the resource detail fields exposed through the admin API. */
+  public async getResourceDetail(provider: ProviderType, providerId: string) {
+    const [current] = await this.database
+      .select({ isDetailHidden: resourceSchema.isDetailHidden })
+      .from(resourceSchema)
+      .where(and(eq(resourceSchema.provider, provider), eq(resourceSchema.providerId, providerId)));
+    return current;
+  }
+
+  /** Patch the resource detail fields and return their stored values. */
+  public async patchResourceDetail(
+    provider: ProviderType,
+    providerId: string,
+    patch: { isDetailHidden: boolean }
+  ) {
+    const [updated] = await this.database
+      .update(resourceSchema)
+      .set(patch)
+      .where(and(eq(resourceSchema.provider, provider), eq(resourceSchema.providerId, providerId)))
+      .returning({ isDetailHidden: resourceSchema.isDetailHidden });
+
+    if (updated) await this.details.deleteRedisCache(provider, providerId);
+    return updated;
   }
 
   /**

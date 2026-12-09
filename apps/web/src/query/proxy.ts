@@ -5,13 +5,15 @@ import { APP_HOST, FEED_HOST, WEB_SERVER_URL } from '~build/env';
 import {
   type Collection,
   AnimeGardenError,
+  type FetchOptions,
   type FetchResourcesOptions,
   type ProviderType,
   fetchCollection as rawFetchCollection,
   fetchResourceDetail as rawFetchResourceDetail,
   fetchResources as rawFetchResources,
   fetchStatus as rawFetchStatus,
-  generateCollection as rawGenerateCollection
+  generateCollection as rawGenerateCollection,
+  toClientFailure
 } from '@animegarden/client';
 
 import { serializeError } from '~/utils/error';
@@ -19,6 +21,7 @@ import { ResponseCacheControl, setCacheControl, setErrorResponse } from '~/utils
 
 import type { ResourcesQueryInput, ResourcesQueryRequest } from './animegarden';
 
+import { isDetailHidden } from './detail';
 import { resolveSubjectsByName } from './subject.server';
 
 const ofetch = async (url: string | RequestInfo, init?: RequestInit) => {
@@ -38,13 +41,23 @@ const ofetch = async (url: string | RequestInfo, init?: RequestInit) => {
 const transientAPIErrorStatuses = new Set([502, 503, 504]);
 const deepPaginationMessage = 'Resources pagination is too deep.';
 
-function getProxyFetchOptions(timeout?: number) {
+function getProxyFetchOptions(timeout?: number, internal = false): FetchOptions {
   return {
-    fetch: withTransientAPIErrorRetry,
+    fetch: internal
+      ? (input, init) => {
+          const url = new URL(typeof input === 'string' ? input : input.url);
+          url.searchParams.set('internal', 'true');
+
+          return withTransientAPIErrorRetry(
+            typeof input === 'string' ? url.href : new Request(url, input),
+            init
+          );
+        }
+      : withTransientAPIErrorRetry,
     baseURL: import.meta.env.SSR && WEB_SERVER_URL ? WEB_SERVER_URL : `https://${FEED_HOST}/`,
     retry: 0,
     timeout
-  } as const;
+  };
 }
 
 async function withTransientAPIErrorRetry(url: string | RequestInfo, init?: RequestInit) {
@@ -126,6 +139,7 @@ export const fetchTimestampFn = createServerFn({ method: 'GET' }).handler(async 
       ...getProxyFetchOptions(10 * 1000),
       signal: AbortSignal.timeout(10 * 1000)
     });
+
     if (resp.ok) {
       setTimestamp(resp);
       await setCacheControl(ResponseCacheControl.List);
@@ -166,8 +180,8 @@ export const fetchResourcesFn = createServerFn({ method: 'GET' })
     try {
       const resolvedFilter = await resolveResourcesFilter(filter);
       const resp = await rawFetchResources({
-        ...getProxyFetchOptions(timeout ?? 30 * 1000),
         ...resolvedFilter,
+        ...getProxyFetchOptions(timeout ?? 30_000, true),
         tracker: true,
         metadata: true
       });
@@ -206,9 +220,15 @@ export const fetchResourceDetailFn = createServerFn({ method: 'GET' })
     const { provider, providerId } = data;
 
     try {
-      const resp = await rawFetchResourceDetail(provider as ProviderType, providerId, {
-        ...getProxyFetchOptions(30 * 1000)
-      });
+      const result = await rawFetchResourceDetail(
+        provider as ProviderType,
+        providerId,
+        getProxyFetchOptions(30_000, true)
+      );
+      const resp =
+        result.ok && isDetailHidden(result.resource)
+          ? toClientFailure(new AnimeGardenError('Resource not found', { code: 'NOT_FOUND' }))
+          : result;
 
       if (resp.ok) {
         setTimestamp(resp);
@@ -257,9 +277,7 @@ export const fetchCollectionFn = createServerFn({ method: 'GET' })
   .validator((hash: string) => hash)
   .handler(async ({ data: hash }) => {
     try {
-      const resp = await rawFetchCollection(hash, {
-        ...getProxyFetchOptions(30 * 1000)
-      });
+      const resp = await rawFetchCollection(hash, getProxyFetchOptions(30_000, true));
 
       if (resp.ok) {
         setTimestamp(resp);
@@ -285,9 +303,7 @@ export const generateCollectionFn = createServerFn({ method: 'POST' })
   .validator((collection: Collection<true>) => collection)
   .handler(async ({ data: collection }) => {
     try {
-      const resp = await rawGenerateCollection(collection, {
-        ...getProxyFetchOptions()
-      });
+      const resp = await rawGenerateCollection(collection, getProxyFetchOptions());
       return resp.ok ? resp : { ...resp, error: serializeError(resp.error) };
     } catch (error) {
       console.error('[API]', 'generateCollection', collection, error);

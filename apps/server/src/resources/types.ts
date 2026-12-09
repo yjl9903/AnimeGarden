@@ -70,6 +70,9 @@ export interface DatabaseResource {
 
   subjectId: number | null;
 
+  /** Older Redis list entries can predate the publication setting. */
+  isDetailHidden?: boolean;
+
   isDeleted: boolean | null;
 
   duplicatedId: number | null;

@@ -3,7 +3,7 @@ import type { Context } from 'hono';
 import { parseCollection } from '@animegarden/client';
 
 import { safeEtag as etag } from '../utils/etag.ts';
-import { defineHandler } from '../utils/hono.ts';
+import { defineHandler, isEnable } from '../utils/hono.ts';
 
 export const defineCollectionsRoutes = defineHandler((sys, app) => {
   async function createCollection(c: Context) {
@@ -48,7 +48,13 @@ export const defineCollectionsRoutes = defineHandler((sys, app) => {
       if (result) {
         return c.json({
           status: 'OK',
-          ...result
+          ...result,
+          results: isEnable(c, 'internal')
+            ? result.results
+            : result.results.map((group) => ({
+                ...group,
+                resources: group.resources.map(({ isDetailHidden, ...resource }) => resource)
+              }))
         });
       } else {
         c.res.headers.set('Cache-Control', 'no-store');

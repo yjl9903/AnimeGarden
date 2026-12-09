@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { ResourceDetailLink } from '~/components/Resources/ResourceDetailLink';
 import { ArrowDown, Check, Copy, Wrench } from 'lucide-react';
 
 import Layout from '~/layouts/Layout';
+import { ResourceDetailLink } from '~/components/Resources/ResourceDetailLink';
 import { OpenInChat } from '~/components/Skills/OpenInChat';
 import { SkillPrompt } from '~/components/Skills/SkillPrompt';
 import { getKeepShareURL, openMagnetLink } from '~/utils/url';
@@ -15,7 +15,7 @@ import {
   mcpOptions,
   pluginOptions,
   examples,
-  demoResources,
+  DEMO_RESOURCES,
   type SetupOption
 } from './content';
 
@@ -243,7 +243,7 @@ export default function SkillsPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {demoResources.map((resource) => (
+                    {DEMO_RESOURCES.map((resource) => (
                       <tr key={resource.providerId}>
                         <td>
                           <ResourceDetailLink resource={resource}>

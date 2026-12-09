@@ -17,17 +17,22 @@ const NotFoundMessage: Record<NonNullable<NotFoundPageData['kind']>, string> = {
   calendar: '请求的动画周历不存在或尚未发布'
 };
 
+const NOT_FOUND_HEADERS = {
+  'Cache-Control': ResponseCacheControl.Error,
+  'X-Robots-Tag': 'noindex'
+} as const;
+
 /** Throws a Router not-found error with the shared page data and non-cacheable response headers. */
 export function throwNotFoundPage(kind: NonNullable<NotFoundPageData['kind']>): never {
   throw notFound({
     data: { kind },
-    headers: { 'Cache-Control': ResponseCacheControl.Error }
+    headers: NOT_FOUND_HEADERS
   });
 }
 
 /** Applies non-cacheable response headers only while a route is rendering its not-found state. */
 export function buildNotFoundPageHeaders(error: unknown): Record<string, string> {
-  return isNotFound(error) ? { 'Cache-Control': ResponseCacheControl.Error } : {};
+  return isNotFound(error) ? NOT_FOUND_HEADERS : {};
 }
 
 /** Renders the shared HTML not-found page for missing routes and resources. */

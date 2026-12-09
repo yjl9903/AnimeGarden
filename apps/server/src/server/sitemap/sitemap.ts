@@ -22,7 +22,17 @@ export async function sitemapResponse(
 ) {
   const sms = new SitemapStream(options);
   try {
-    if (items && items.length > 0) {
+    // sitemap's stream rejects an empty input, which is valid for a published month.
+    if (items?.length === 0) {
+      return new Response(
+        '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"></urlset>',
+        {
+          headers: { 'content-type': 'application/xml' }
+        }
+      );
+    }
+
+    if (items) {
       for (const item of items) {
         sms.write(item);
       }

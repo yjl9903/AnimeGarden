@@ -15,8 +15,8 @@ import {
   useState
 } from 'react';
 
-import { RESOURCE_DETAIL_PAGES_ENABLED } from '~/utils/constants';
 import { track, type TrackPayload } from '~/utils';
+import { isDetailHidden } from '~/query/detail';
 import { resourcesQueryOptions, subjectSearchQueryOptions } from '~/query';
 import {
   debounce,
@@ -276,7 +276,7 @@ export const Search = memo(() => {
             onSelect={selectStatic}
           ></SearchSubject>
         )}
-        {RESOURCE_DETAIL_PAGES_ENABLED && enable && input && (
+        {enable && input && (
           <SearchResult
             search={search}
             signals={signals.current}
@@ -484,7 +484,7 @@ function SearchResult(props: {
   const { data: searchResult, isLoading } = useQuery({
     ...resourcesQueryOptions({ ...filter!, page: 1, pageSize: 5 }),
     enabled: filter !== null,
-    select: (res) => res.resources
+    select: (res) => res.resources.filter((resource) => !isDetailHidden(resource))
   });
 
   if (isLoading || searchResult) {

@@ -5,11 +5,13 @@
 
 本文只记录 Anime Garden 当前已经生效的 SEO 行为、页面配置和仍待处理的问题，不描述未采用的方案。
 
-## 资源详情页发布开关
+## 单条资源的详情页
 
-`apps/web/src/utils/constants.ts` 中的 `RESOURCE_DETAIL_PAGES_ENABLED` 控制 Web 详情页、站内链接和月度 sitemap。
-设为 `false` 时暂时下架，详情页（HTML 和 Markdown）及旧月度分片直达均返回 404，HTML 使用通用 404 的 noindex。
-改回 `true` 并重新构建发布 Web，即可恢复下文记录的详情页 SEO 和站内入口。
+详情页默认开放。管理员按来源与来源 ID 关闭或恢复单条记录。隐藏时，HTML、Markdown 和站内导航返回通用 404，HTML 使用 noindex，Markdown 使用 `X-Robots-Tag: noindex`。同一个 DMHY 数字 ID 的长短链接共用状态。列表保留资源及播放、下载操作。
+
+月度 sitemap 索引保留各月分片。月份查询按原有条件选取资源，同时排除已隐藏的详情页。查询结果缓存一小时，分片用该结果生成 ETag。整月没有可发布的 URL 时返回 HTTP 200 和空 `urlset`。恢复后，月份缓存刷新时，URL 重新出现在原月份。
+
+管理接口和首次发布顺序见[资源写入文档](../server/resources-write-flow.md#web-详情页管理)。
 
 ## 实现进度
 
@@ -38,7 +40,7 @@
 - 未匹配路径和不存在的 Detail、Collection、Subject、动画季度统一返回真实 HTTP `404`，不再跳转首页。
 - Subject 只有在 Bangumi API 明确返回 `404` 且本地 fallback 也不存在时才返回 `404`；数据库、网络或
   上游临时故障返回 `5xx`，避免搜索引擎将暂时不可用误判为永久删除。
-- HTML 404 页面统一使用 `页面不存在 | Anime Garden`，设置 `noindex,follow`，且不输出 description、
+- HTML 404 页面统一使用 `页面不存在 | Anime Garden`，设置 robots meta `noindex,follow` 和响应头 `X-Robots-Tag: noindex`，且不输出 description、
   canonical、社交卡片和 JSON-LD；Markdown 对应页面继续返回独立的 404 文本。
 
 ### 当前待处理

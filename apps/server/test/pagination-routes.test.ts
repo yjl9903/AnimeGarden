@@ -53,7 +53,7 @@ function createPaginationApp() {
     return c.json({ status: 'ERROR', message: response.message }, response.status);
   });
 
-  return { app, find };
+  return { app, find, query };
 }
 
 afterEach(() => {
@@ -83,6 +83,30 @@ describe('API pagination response contract', () => {
       pagination: { page: 2, pageSize: 20, complete: false }
     });
     expect(result).not.toHaveProperty('complete');
+  });
+
+  it('includes detail visibility only when requested on lists and collections', async () => {
+    const { app, find, query } = createPaginationApp();
+    find.mockResolvedValue({
+      ...(await query.find({}, { page: 1, pageSize: 20 })),
+      resources: [{ providerId: '123', isDetailHidden: true }] as ResourceQueryResult['resources']
+    });
+
+    for (const path of ['/resources', '/collection/collection-hash']) {
+      const read = async (suffix: string) => {
+        const response = await app.request(path + suffix);
+        expect(response.status).toBe(200);
+        const data = (await response.json()) as ResourceQueryResult & {
+          results?: ResourceQueryResult[];
+        };
+        return (data.results?.[0] ?? data).resources[0];
+      };
+      expect(await read('')).not.toHaveProperty('isDetailHidden');
+      expect(await read('?internal=true')).toHaveProperty('isDetailHidden', true);
+      expect(await read('?internal=YES')).toHaveProperty('isDetailHidden', true);
+      expect(await read('?internal=on')).toHaveProperty('isDetailHidden', true);
+      expect(await read('?internal=false')).not.toHaveProperty('isDetailHidden');
+    }
   });
 
   it('keeps collection result pagination identical to resource lists for each saved filter', async () => {

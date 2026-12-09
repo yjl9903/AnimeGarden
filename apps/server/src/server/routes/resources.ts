@@ -7,7 +7,7 @@ import type { System } from '../../system/index.ts';
 import { memo } from '../../utils/index.ts';
 import { type Provider, ScraperProviders } from '../../providers/index.ts';
 
-import { defineHandler } from '../utils/hono.ts';
+import { defineHandler, isEnable } from '../utils/hono.ts';
 import { MAX_DETAIL_CACHE_COUNT } from '../constants.ts';
 import { safeEtag as etag } from '../utils/etag.ts';
 import { assertResourcesPagination } from '../utils/resources-query.ts';
@@ -40,32 +40,21 @@ export const defineResourcesRoutes = defineHandler((sys, app) => {
 
     const resp = await sys.modules.resources.query.find(filter, pagination);
 
-    // Remove tracker the response body
-    const isEnable = (key: string) => {
-      const value = ctx.req.query(key);
-      return value !== undefined && ['true', 'yes', 'on'].includes(value.toLowerCase());
-    };
-
-    const enableTracker = isEnable('tracker');
-    const enableMetadata = isEnable('metadata');
-    if (!enableTracker || !enableMetadata) {
-      for (const r of resp.resources) {
-        if (!enableTracker) {
-          // @ts-ignore
-          delete r.tracker;
-        }
-        if (!enableMetadata) {
-          // @ts-ignore
-          delete r.metadata;
-        }
-      }
-    }
+    const enableTracker = isEnable(ctx, 'tracker');
+    const enableMetadata = isEnable(ctx, 'metadata');
+    const internal = isEnable(ctx, 'internal');
 
     ctx.res.headers.set('Cache-Control', `public, max-age=${5 * 60}`);
 
     return ctx.json({
       status: 'OK',
-      ...resp
+      ...resp,
+      resources: resp.resources.map(({ tracker, metadata, isDetailHidden, ...resource }) => ({
+        ...resource,
+        ...(enableTracker && { tracker }),
+        ...(enableMetadata && { metadata }),
+        ...(internal && { isDetailHidden })
+      }))
     });
   }
 
@@ -99,7 +88,7 @@ export const defineResourcesRoutes = defineHandler((sys, app) => {
       };
     },
     {
-      getKey: (_sys, provider, path) => provider + ':' + path,
+      getKey: (_sys, provider, path) => provider.name + ':' + path,
       expirationTtl: 60 * 60 * 1000,
       maxSize: MAX_DETAIL_CACHE_COUNT,
       autoStartGC: true,
@@ -126,20 +115,7 @@ export const defineResourcesRoutes = defineHandler((sys, app) => {
       .all(`/resources/${provider}/:page`, etag(), (c) => {
         return listResources(c, sys, provider);
       })
-      .get(`/resource/${provider}/:id`, etag(), async (c) => {
-        const resp = await findProviderDetail(
-          sys,
-          ScraperProviders.get(provider)!,
-          c.req.param('id')
-        );
-        if (resp.status === 'ERROR') {
-          c.res.headers.set('Cache-Control', 'no-store');
-          return c.json({ ...resp }, 404);
-        }
-        c.res.headers.set('Cache-Control', `public, max-age=${24 * 60 * 60}`);
-        return c.json({ ...resp });
-      })
-      .get(`/detail/${provider}/:id`, etag(), async (c) => {
+      .on('GET', [`/resource/${provider}/:id`, `/detail/${provider}/:id`], etag(), async (c) => {
         const resp = await findProviderDetail(
           sys,
           ScraperProviders.get(provider)!,
@@ -151,8 +127,14 @@ export const defineResourcesRoutes = defineHandler((sys, app) => {
           return c.json({ ...resp }, 404);
         }
 
-        c.res.headers.set('Cache-Control', `public, max-age=${24 * 60 * 60}`);
-        return c.json({ ...resp });
+        c.header('Cache-Control', `public, max-age=${24 * 60 * 60}`);
+
+        if (isEnable(c, 'internal')) {
+          return c.json(resp);
+        }
+
+        const { isDetailHidden, ...resource } = resp.resource;
+        return c.json({ ...resp, resource });
       });
   }
 
@@ -200,10 +182,9 @@ export const defineResourcesRoutes = defineHandler((sys, app) => {
     }
 
     c.res.headers.set('Cache-Control', `public, max-age=${24 * 60 * 60}`);
-    return c.json({
-      status: 'OK',
-      ...resp
-    });
+
+    const { isDetailHidden, ...resource } = resp.resource;
+    return c.json({ status: 'OK', ...resp, resource });
   });
 
   return app;

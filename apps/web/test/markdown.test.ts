@@ -8,6 +8,7 @@ const resource = {
   id: 1,
   provider: 'dmhy',
   providerId: '123',
+  isDetailHidden: false,
   title: 'Test [Anime] *01*',
   href: 'https://example.com/resource',
   type: '动画',
@@ -64,12 +65,6 @@ const markdownCalendar = [
     }
   ]
 ];
-
-// Exercise the published detail behavior independently of the current site setting.
-vi.mock(import('../src/utils/constants'), async (original) => ({
-  ...(await original()),
-  RESOURCE_DETAIL_PAGES_ENABLED: true
-}));
 
 vi.mock('@animegarden/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@animegarden/client')>();
@@ -198,6 +193,7 @@ describe('markdown responses', () => {
       expect(body).toContain('## 试着问它');
       expect(body).toContain('## 示例对话（静态）');
       expect(body).toContain('[千夏字幕组](https://animes.garden/detail/dmhy/716882)');
+      expect(body).toContain('[喵萌奶茶屋](https://animes.garden/detail/dmhy/716633)');
       expect(body).toMatch(/\[播放\]\(https:\/\/keepshare\.cc\/[^/]+\/magnet%3A/);
       expect(body).toContain('[下载](magnet:?xt=urn:btih:DGGCBVK5HAX3UIAEQW3WS22SDPR5L36F)');
       expect(fetchResources).not.toHaveBeenCalled();
@@ -243,7 +239,7 @@ describe('markdown responses', () => {
     const body = await response.text();
 
     expect(response.status).toBe(200);
-    expect(response.headers.get('cache-control')).toContain('s-maxage=86400');
+    expect(response.headers.get('cache-control')).toBe('public, max-age=3600, s-maxage=86400');
     expect(body).toContain('title: "Test [Anime] *01* | Anime Garden"');
     expect(body).toContain('description: "Test [Anime] *01*：Hello markdown"');
     expectMinimalSeoFrontmatter(body);
@@ -314,6 +310,30 @@ describe('markdown responses', () => {
       expect(response.status).toBe(200);
       expect(body).toContain('Test \\[Anime\\] \\*01\\*');
       expect(body.includes('这个筛选条件还有更多资源，请查看 HTML 页面。')).toBe(!complete);
+    }
+  );
+
+  it.each(['GET', 'HEAD'])(
+    'returns a generic 404 for hidden %s detail requests',
+    async (method) => {
+      const visible = await fetchResourceDetail('dmhy', '123');
+      if (!visible.ok) throw visible.error;
+      const hidden = { ...visible.resource, isDetailHidden: true };
+      vi.mocked(fetchResourceDetail).mockResolvedValueOnce({ ...visible, resource: hidden });
+      const response = await handleMarkdownRequest(
+        new Request('https://animes.garden/detail/dmhy/123', {
+          method,
+          headers: { Accept: 'text/markdown' }
+        })
+      );
+      expect(response.status).toBe(404);
+      expect(response.headers.get('x-robots-tag')).toBe('noindex');
+      expect(await response.text()).not.toContain(visible.resource.title);
+      expect(fetchResourceDetail).toHaveBeenLastCalledWith(
+        'dmhy',
+        '123',
+        expect.objectContaining({ fetch: expect.any(Function) })
+      );
     }
   );
 

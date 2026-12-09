@@ -396,6 +396,43 @@ describe('Task prefetch', () => {
 });
 
 describe('resource response transform', () => {
+  it('updates the visibility of a shared resource when a query reloads it', () => {
+    const { manager } = createManager();
+    const row = createResource(1);
+    const [cached] = manager.hydrateResources([row]);
+    for (const isDetailHidden of [true, false]) {
+      const [refreshed] = manager.hydrateResources([{ ...row, isDetailHidden }]);
+      expect(refreshed).toBe(cached);
+      expect(cached.isDetailHidden).toBe(isDetailHidden);
+    }
+  });
+
+  it('reads detail visibility from the list rows, including older cached rows', async () => {
+    const { manager } = createManager();
+    manager.system.modules.users = { getById: async () => ({ id: 1, name: 'publisher' }) };
+    manager.system.modules.teams = { getById: vi.fn() };
+    const rows = [
+      { ...createResource(1), isDetailHidden: true },
+      { ...createResource(2), isDetailHidden: false },
+      createResource(3)
+    ];
+    const read = vi
+      .spyOn(manager, 'findFromTask')
+      .mockResolvedValue({ resources: rows, hasMore: false });
+
+    const list = await manager.find({}, { page: 1, pageSize: 3 });
+
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(list.resources).toMatchObject(
+      rows.map((r) => ({
+        providerId: r.providerId,
+        magnet: r.magnet,
+        isDetailHidden: r.isDetailHidden ?? false
+      }))
+    );
+    expect(await manager.transform(rows[0])).toHaveProperty('isDetailHidden', true);
+  });
+
   it('converts the database KiB size to bytes', async () => {
     const { manager } = createManager();
     (manager.system as any).modules.users = {

@@ -363,3 +363,31 @@ server 直接写库。
 - 它们在 detail 回填时可以写 `details`，手动资源管理请求则交给 cron 写入
 
 但这些都不是线上预期的主资源同步职责。
+
+## Web 详情页管理
+
+`GET /admin/resources/:provider/:id/detail` 读取完整详情管理状态。`:id` 是规范的来源 ID，例如 DMHY 的数字 ID。使用既有 Bearer 鉴权，Server 转发至 Cron。只有管理响应包含 `detail.isDetailHidden`。公开详情 JSON、列表、RSS、Telegram、MCP 和 DSH 延续原有行为。
+
+`PATCH` 同一路径，提交 `{"isDetailHidden":true}` 关闭该条 Web 详情页，提交 `{"isDetailHidden":false}` 恢复。成功读取或修改均返回完整状态，例如：
+
+```json
+{"status":"OK","provider":"dmhy","providerId":"123","detail":{"isDetailHidden":true}}
+```
+
+重复提交相同状态幂等。空对象、额外字段和非布尔值返回 400，记录不存在返回 404。状态存储在 `resources.is_detail_hidden`，由数据库默认为 false。抓取、同步和原有的 `PATCH /admin/resources/:provider/:id` 加 `{"detail":true}` 强刷正文均保留该列。资源行、磁力、Subject 和重复资源关系各自沿用原有更新规则。
+
+### 隐藏和恢复何时生效
+
+PATCH 返回数据库写入后的状态。关闭和恢复均随各层缓存自然刷新生效，各入口可以在不同时间反映同一次修改。缓存命中不会延长详情或月份的进程内有效期。
+
+| 入口 | 缓存何时刷新 |
+| --- | --- |
+| Web 详情页（HTML、Markdown） | Cron 更新数据库后删除该条资源的 Redis 详情键。Server 按来源和请求路径缓存详情 **1 小时**，长链和短链各自到期；上游详情 API 的成功响应允许 HTTP 缓存 **24 小时**。Web 成功响应的浏览器缓存为 **1 小时**，共享缓存为 **24 小时**，客户端详情查询（含预加载）有效期为 **1 小时**。 |
+| 月度 sitemap | 每个 Server 进程按年月缓存一次查询结果，**1 小时**后到期。下次访问该月时，一次 SQL 查询同时过滤已删除、重复和已隐藏的资源。分片按返回的 URL 生成 ETag；缓存期内仍可能对旧 ETag 返回 304。 |
+| 列表、搜索建议和收藏夹中的详情入口 | 常规查询结果和收藏夹结果分别缓存 **5 分钟**。资源列表还会复用内存预取任务：每小时清理一次，距上次预取已超过 **2 小时**的任务会被移除。Web 列表响应的浏览器缓存为 **30 秒**，共享 HTTP 缓存为 **60 秒**。这些入口随各层正常刷新，已经打开的页面在再次请求时更新。 |
+
+### 首次发布顺序
+
+1. 保持旧 Web 的临时下架生效，先执行 `0011_resource_detail_visibility.sql`，再上线 Cron 和 Server 管理接口。
+2. 管理员用 PATCH 预设需隐藏的记录，并用 GET 核对各条状态。
+3. 发布新 Web，清除旧 CDN 中的详情页、Markdown、server function、列表和 sitemap 缓存，包括先前的 404。核对已隐藏资源、同月可见资源和月度分片。

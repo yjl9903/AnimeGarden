@@ -15,6 +15,8 @@ const secret = 'test-secret';
 const headers = { authorization: `Bearer ${secret}`, 'content-type': 'application/json' };
 const queueFetch = vi.fn();
 const queueSync = vi.fn();
+const getResourceDetail = vi.fn();
+const patchResourceDetail = vi.fn();
 const patchResource = vi.fn();
 const getSubject = vi.fn();
 const forceRefreshByProviderId = vi.fn();
@@ -35,7 +37,12 @@ beforeAll(async () => {
     modules: {
       providers: { fetchProviders: vi.fn().mockResolvedValue(new Map()) },
       subjects: { getSubject },
-      resources: { patchResource, details: { deleteRedisCache: vi.fn(), forceRefreshByProviderId } }
+      resources: {
+        getResourceDetail,
+        patchResourceDetail,
+        patchResource,
+        details: { deleteRedisCache: vi.fn(), forceRefreshByProviderId }
+      }
     },
     notifyRefreshedResources: vi.fn()
   } as unknown as System;
@@ -130,6 +137,55 @@ describe('admin resource requests over cron HTTP', () => {
     expect(detail.status).toBe(200);
     expect(await detail.json()).toMatchObject({ status: 'OK', detailRefreshed: true });
     expect(forceRefreshByProviderId).toHaveBeenCalledExactlyOnceWith('dmhy', '723509');
+  });
+
+  it('forwards authenticated resource detail requests, including false, and validates the patch', async () => {
+    const url = '/admin/resources/dmhy/723509/detail';
+    getResourceDetail.mockResolvedValue({ isDetailHidden: false });
+    patchResourceDetail.mockImplementation((_provider, _id, patch) => patch);
+    expect((await server.request(url)).status).toBe(401);
+    const state = { status: 'OK', provider: 'dmhy', providerId: '723509' };
+    const read = await server.request(url, { headers });
+    expect(read.status).toBe(200);
+    expect(await read.json()).toEqual({ ...state, detail: { isDetailHidden: false } });
+    expect(patchResourceDetail).not.toHaveBeenCalled();
+    for (const isDetailHidden of [true, true, false]) {
+      const response = await server.request(url, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ isDetailHidden })
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ ...state, detail: { isDetailHidden } });
+    }
+    for (const payload of [
+      {},
+      [],
+      null,
+      { isDetailHidden: 1 },
+      { isDetailHidden: 'false' },
+      { isDetailHidden: true, other: 1 }
+    ]) {
+      expect(
+        (await server.request(url, { method: 'PATCH', headers, body: JSON.stringify(payload) }))
+          .status
+      ).toBe(400);
+    }
+    expect(getResourceDetail).toHaveBeenCalledExactlyOnceWith('dmhy', '723509');
+    expect(patchResourceDetail).toHaveBeenCalledTimes(3);
+    getResourceDetail.mockResolvedValueOnce(undefined);
+    patchResourceDetail.mockResolvedValueOnce(undefined);
+    for (const method of ['GET', 'PATCH']) {
+      expect(
+        (
+          await server.request(url, {
+            method,
+            headers,
+            body: method === 'PATCH' ? '{"isDetailHidden":false}' : undefined
+          })
+        ).status
+      ).toBe(404);
+    }
   });
 
   it('returns domain 404s from cron', async () => {

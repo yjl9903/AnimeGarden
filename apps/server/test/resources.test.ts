@@ -2,6 +2,23 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ResourcesModule, shouldOverwriteSubjectId } from '../src/resources';
 
+it('returns the written visibility and expires only the matching Redis detail key', async () => {
+  const returning = vi
+    .fn()
+    .mockResolvedValueOnce([{ isDetailHidden: true }])
+    .mockResolvedValueOnce([]);
+  const where = vi.fn(() => ({ returning }));
+  const database = { update: () => ({ set: () => ({ where }) }), select: vi.fn() };
+  const del = vi.fn().mockResolvedValue(1);
+  const module = new ResourcesModule({ database, options: {}, publisherRedis: { del } } as any);
+  const patch = { isDetailHidden: true };
+
+  expect(await module.patchResourceDetail('dmhy', '123', patch)).toEqual(patch);
+  expect(await module.patchResourceDetail('dmhy', 'missing', patch)).toBeUndefined();
+  expect(del).toHaveBeenCalledExactlyOnceWith('details:dmhy:123');
+  expect(database.select).not.toHaveBeenCalled();
+});
+
 describe('resource subject id upsert policy', () => {
   it('preserves an existing subject id when re-indexing has no match by default', () => {
     expect(shouldOverwriteSubjectId(123, null)).toBe(false);

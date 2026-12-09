@@ -52,6 +52,8 @@ export type FoundResource = Omit<
   Jsonify<Resource<{ tracker: true; metadata: true }>>,
   'metadata'
 > & {
+  /** Internal resource responses may carry Web detail visibility. */
+  isDetailHidden?: boolean;
   metadata: DatabaseResource['metadata'];
 };
 
@@ -70,6 +72,7 @@ export const RESOURCE_SELECTOR = {
   publisherId: resources.publisherId,
   fansubId: resources.fansubId,
   subjectId: resources.subjectId,
+  isDetailHidden: resources.isDetailHidden,
   isDeleted: resources.isDeleted,
   duplicatedId: resources.duplicatedId,
   metadata: resources.metadata
@@ -187,7 +190,7 @@ export class QueryManager {
     const { users, teams } = this.system.modules;
 
     return {
-      resources: await Promise.all(resources.map(async (r) => this.transform(r))),
+      resources: await Promise.all(resources.map((r) => this.transform(r))),
       pagination: {
         page: pagination.page,
         pageSize: pagination.pageSize,
@@ -212,6 +215,7 @@ export class QueryManager {
       id: r.id,
       provider: r.provider,
       providerId: r.providerId,
+      isDetailHidden: r.isDetailHidden ?? false,
       title: TitlePool.get(r.title),
       href: transformResourceHref(r.provider as ProviderType, r.href) ?? '',
       type: r.type,
@@ -547,13 +551,18 @@ export class QueryManager {
     }
 
     const cacheResources = this.resources;
+
     return normalized.map((resource) => {
       const provider = resource.provider as ProviderType;
       const { providerId } = resource;
       const cache = cacheResources.get(provider)?.get(providerId);
+
       if (cache) {
+        // Existing tasks share this object. Refresh its visibility from the row we just read.
+        cache.isDetailHidden = resource.isDetailHidden ?? false;
         return cache;
       }
+
       if (!cacheResources.has(provider)) {
         cacheResources.set(provider, new Map());
       }

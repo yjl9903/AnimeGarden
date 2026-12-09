@@ -5,7 +5,7 @@ import {
   mcpOptions,
   pluginOptions,
   examples,
-  demoResources,
+  DEMO_RESOURCES,
   skillsPageMetadata
 } from '~/pages/skills/content';
 import { ResponseCacheControl } from '~/utils/response';
@@ -64,12 +64,10 @@ export function renderSkillsMarkdown(): MarkdownResult {
     `> ${skillPrompt}\n\n` +
     paragraph('找到「上伊那牡丹，醉姿如百合」第 01 话，以下是部分版本：') +
     '| 字幕组 | 规格 | 大小 | 播放 / 下载 |\n| --- | --- | --- | --- |\n' +
-    demoResources
-      .map(
-        (resource) =>
-          `| ${resourceLink(resource.fansub, resource)} | ${escapeMarkdown(resource.specs)} | ${escapeMarkdown(resource.size)} | ${link('播放', getKeepShareURL(resource.magnet))} / ${link('下载', resource.magnet)} |\n`
-      )
-      .join('');
+    DEMO_RESOURCES.map(
+      (resource) =>
+        `| ${resourceLink(resource.fansub, resource)} | ${escapeMarkdown(resource.specs)} | ${escapeMarkdown(resource.size)} | ${link('播放', getKeepShareURL(resource.magnet))} / ${link('下载', resource.magnet)} |\n`
+    ).join('');
 
   return { body, cacheControl: ResponseCacheControl.Docs };
 }

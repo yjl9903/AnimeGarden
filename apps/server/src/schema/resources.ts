@@ -47,6 +47,8 @@ export const resources = pgTable(
     // Metadata
     subjectId: integer('subject_id'),
     metadata: json('metadata').$type<{ anipar?: ParseResult }>(),
+    // Managed independently of scraper and duplicate state.
+    isDetailHidden: boolean('is_detail_hidden').notNull().default(false),
     // Logic deletion
     isDeleted: boolean('is_deleted').default(false)
   },
