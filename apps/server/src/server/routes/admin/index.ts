@@ -71,14 +71,16 @@ export function defineAdminRoutes(sys: System, app: Hono<AppEnv>, jobs?: Resourc
 
   admin.patch('/resources/:provider/:id', validateProvider, async (c) => {
     const { provider } = c.req.valid('param');
-    const payload = await c.req.json().catch(() => undefined);
-    const keys =
-      payload && typeof payload === 'object' && !Array.isArray(payload) ? Object.keys(payload) : [];
+    const body = await c.req.json().catch(() => undefined);
+    const payload = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+    const keys = Object.keys(payload);
     if (
       !keys.length ||
       keys.some((key) => !['subjectId', 'isDetailHidden', 'force', 'detail'].includes(key)) ||
       ('subjectId' in payload &&
-        (!Number.isInteger(payload.subjectId) || payload.subjectId <= 0)) ||
+        (typeof payload.subjectId !== 'number' ||
+          !Number.isInteger(payload.subjectId) ||
+          payload.subjectId <= 0)) ||
       ('isDetailHidden' in payload && typeof payload.isDetailHidden !== 'boolean') ||
       ('force' in payload && payload.force !== true)
     ) {

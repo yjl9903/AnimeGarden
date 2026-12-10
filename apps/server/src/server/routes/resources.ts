@@ -19,7 +19,7 @@ export const defineResourcesRoutes = defineHandler((sys, app) => {
 
     const { pagination, filter } = parseURLSearch(
       url.searchParams,
-      await ctx.req.json().catch(() => undefined)
+      await ctx.req.json<Parameters<typeof parseURLSearch>[1]>().catch(() => undefined)
     );
 
     // Honor the page path param in routes like /resources/:page and /resources/:provider/:page.

@@ -10,7 +10,7 @@ export const defineFeedRoutes = defineHandler((sys, app) =>
       const params = normalizeSearchParams(new URL(ctx.req.url).searchParams);
       const { filter, pagination } = parseURLSearch(
         params,
-        await ctx.req.json().catch(() => undefined)
+        await ctx.req.json<Parameters<typeof parseURLSearch>[1]>().catch(() => undefined)
       );
       assertResourcesPagination(pagination);
 

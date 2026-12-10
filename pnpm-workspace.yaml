@@ -22,6 +22,7 @@ allowBuilds:
 
 minimumReleaseAgeExclude:
   - vite-plugin-inline@0.1.1
+  - hono@5.0.1
 
 shellEmulator: true
 ignoreWorkspaceRootCheck: true
