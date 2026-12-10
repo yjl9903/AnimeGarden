@@ -35,6 +35,12 @@ const NOTIFIED_RESOURCE_SELECTOR = {
   title: resourceSchema.title
 } as const;
 
+const ADMIN_RESOURCE_SELECTOR = {
+  ...NOTIFIED_RESOURCE_SELECTOR,
+  subjectId: resourceSchema.subjectId,
+  isDetailHidden: resourceSchema.isDetailHidden
+} as const;
+
 const UPSERT_RESOURCE_SELECTOR = {
   id: resourceSchema.id,
   provider: resourceSchema.provider,
@@ -165,89 +171,52 @@ export class ResourcesModule extends Module<System['modules']> {
     });
   }
 
-  /** Read the resource detail fields exposed through the admin API. */
-  public async getResourceDetail(provider: ProviderType, providerId: string) {
-    const [current] = await this.database
-      .select({ isDetailHidden: resourceSchema.isDetailHidden })
+  /** Read one resource's management state without fetching scraped detail. */
+  public async getAdminResource(provider: ProviderType, providerId: string) {
+    const [resource] = await this.database
+      .select(ADMIN_RESOURCE_SELECTOR)
       .from(resourceSchema)
       .where(and(eq(resourceSchema.provider, provider), eq(resourceSchema.providerId, providerId)));
-    return current;
+
+    return resource;
   }
 
-  /** Patch the resource detail fields and return their stored values. */
-  public async patchResourceDetail(
-    provider: ProviderType,
-    providerId: string,
-    patch: { isDetailHidden: boolean }
-  ) {
-    const [updated] = await this.database
-      .update(resourceSchema)
-      .set(patch)
-      .where(and(eq(resourceSchema.provider, provider), eq(resourceSchema.providerId, providerId)))
-      .returning({ isDetailHidden: resourceSchema.isDetailHidden });
-
-    if (updated) await this.details.deleteRedisCache(provider, providerId);
-    return updated;
-  }
-
-  /**
-   * Manually replaces one resource's subject id without re-indexing any other resource fields.
-   */
+  /** Apply explicit resource fields and report their previous values from the same locked row. */
   public async patchResource(provider: ProviderType, providerId: string, patch: ResourcePatch) {
-    const found = await retryDatabaseFn(
+    return retryDatabaseFn(
       () =>
-        this.database
-          .select({
-            ...NOTIFIED_RESOURCE_SELECTOR,
-            subjectId: resourceSchema.subjectId
-          })
-          .from(resourceSchema)
-          .where(
-            and(eq(resourceSchema.provider, provider), eq(resourceSchema.providerId, providerId))
-          ),
+        this.database.transaction(async (tx) => {
+          const [current] = await tx
+            .select(ADMIN_RESOURCE_SELECTOR)
+            .from(resourceSchema)
+            .where(
+              and(eq(resourceSchema.provider, provider), eq(resourceSchema.providerId, providerId))
+            )
+            .for('update');
+          if (!current) return undefined;
+
+          const previous = {
+            subjectId: current.subjectId,
+            isDetailHidden: current.isDetailHidden
+          };
+          const { subjectId, isDetailHidden } = patch;
+          if (
+            (subjectId === undefined || subjectId === previous.subjectId) &&
+            (isDetailHidden === undefined || isDetailHidden === previous.isDetailHidden)
+          ) {
+            return { changed: false, previous, resource: current };
+          }
+
+          const [resource] = await tx
+            .update(resourceSchema)
+            .set({ subjectId, isDetailHidden })
+            .where(eq(resourceSchema.id, current.id))
+            .returning(ADMIN_RESOURCE_SELECTOR);
+
+          return { changed: true, previous, resource };
+        }),
       { count: 5 }
     );
-    const current = found[0];
-    if (!current) return undefined;
-
-    if (patch.subjectId === undefined || current.subjectId === patch.subjectId) {
-      return {
-        changed: false,
-        previous: {
-          subjectId: current.subjectId
-        },
-        resource: {
-          id: current.id,
-          provider: current.provider,
-          providerId: current.providerId,
-          title: current.title,
-          subjectId: current.subjectId
-        }
-      };
-    }
-
-    const updated = await retryDatabaseFn(
-      () =>
-        this.database
-          .update(resourceSchema)
-          .set({ subjectId: patch.subjectId })
-          .where(eq(resourceSchema.id, current.id))
-          .returning(NOTIFIED_RESOURCE_SELECTOR),
-      { count: 5 }
-    );
-    const resource = updated[0];
-    if (!resource) return undefined;
-
-    return {
-      changed: true,
-      previous: {
-        subjectId: current.subjectId
-      },
-      resource: {
-        ...resource,
-        subjectId: patch.subjectId
-      }
-    };
   }
 
   private async getExistingResources(resources: NewDbResource[]) {

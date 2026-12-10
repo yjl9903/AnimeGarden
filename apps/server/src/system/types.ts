@@ -50,7 +50,10 @@ export interface ResourcesSyncRange {
 export interface ResourcePatch {
   subjectId?: number;
 
-  detail?: true;
+  isDetailHidden?: boolean;
+
+  /** Force a fresh scrape of the optional detail payload. */
+  force?: true;
 }
 
 /** Validated resource change submitted to the cron executor. */
@@ -69,10 +72,12 @@ export interface ResourcePatchSuccess {
 
   previous: {
     subjectId: number | null;
+    isDetailHidden: boolean;
   };
 
   resource: NotifiedResource & {
     subjectId: number | null;
+    isDetailHidden: boolean;
   };
 
   detailRefreshed?: boolean;

@@ -1,3 +1,5 @@
+import type { ResourcePatch, ResourcePatchRequest } from '../system/types.ts';
+
 import { type ProviderType, SupportProviders, fetchAPI } from '@animegarden/client';
 
 export interface AdminRequestOptions {
@@ -31,17 +33,12 @@ export async function requestAdminAPI<T>(
   });
 }
 
-/** Validates and normalizes manager CLI arguments for an admin subject patch. */
+/** Validates and normalizes manager CLI arguments for an admin resource patch. */
 export function parseAdminPatchArguments(
   provider: string,
   providerId: string,
-  subject: string | number | undefined,
-  detail = false
-): {
-  provider: ProviderType;
-  providerId: string;
-  patch: { subjectId?: number; detail?: true };
-} {
+  options: { subject?: string | number; force?: boolean; detail?: string }
+): ResourcePatchRequest {
   if (!SupportProviders.includes(provider as ProviderType)) {
     throw new Error(`Unsupported resource provider "${provider}"`);
   }
@@ -51,21 +48,32 @@ export function parseAdminPatchArguments(
     throw new Error('Expected <provider-id> to be non-empty');
   }
 
-  const hasSubjectId = subject !== undefined;
-  const subjectId = hasSubjectId ? Number(subject) : undefined;
-  if (hasSubjectId && (!Number.isInteger(subjectId) || subjectId! <= 0)) {
-    throw new Error('Expected --subject to be a positive integer bgm id');
+  const { subject, force, detail } = options;
+  const patch: ResourcePatch = {};
+  if (subject !== undefined) {
+    const subjectId = Number(subject);
+    if (!Number.isInteger(subjectId) || subjectId <= 0) {
+      throw new Error('Expected --subject to be a positive integer bgm id');
+    }
+    patch.subjectId = subjectId;
   }
-  if (!hasSubjectId && !detail) {
-    throw new Error('Expected --subject or --detail');
+
+  if (detail !== undefined) {
+    if (detail !== 'true' && detail !== 'false') {
+      throw new Error('Expected --detail to be true or false');
+    }
+    patch.isDetailHidden = detail === 'false';
+  }
+
+  if (force) patch.force = true;
+
+  if (!Object.keys(patch).length) {
+    throw new Error('Expected --subject, --detail or --force');
   }
 
   return {
     provider: provider as ProviderType,
     providerId: normalizedProviderId,
-    patch: {
-      ...(subjectId === undefined ? {} : { subjectId }),
-      ...(detail ? { detail: true as const } : {})
-    }
+    patch
   };
 }

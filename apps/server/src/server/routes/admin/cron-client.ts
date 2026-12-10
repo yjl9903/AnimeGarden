@@ -17,18 +17,7 @@ export interface ResourceAdminOperations {
     requestId: string
   ): Response | Promise<Response>;
 
-  getResourceDetail(
-    provider: ProviderType,
-    providerId: string,
-    requestId: string
-  ): Promise<Response>;
-
-  patchResourceDetail(
-    provider: ProviderType,
-    providerId: string,
-    patch: { isDetailHidden: boolean },
-    requestId: string
-  ): Promise<Response>;
+  get(provider: ProviderType, providerId: string, requestId: string): Promise<Response>;
 
   patch(request: ResourcePatchRequest, requestId: string): Promise<Response>;
 }
@@ -96,21 +85,10 @@ export function createCronResourceClient(sys: System): ResourceAdminOperations {
         requestId
       ),
 
-    getResourceDetail: (provider, providerId, requestId) =>
+    get: (provider, providerId, requestId) =>
       requestResource(
-        `/internal/cron/resources/${provider}/${encodeURIComponent(providerId)}/detail`,
+        `/internal/cron/resources/${provider}/${encodeURIComponent(providerId)}`,
         { method: 'GET' },
-        requestId
-      ),
-
-    patchResourceDetail: (provider, providerId, patch, requestId) =>
-      requestResource(
-        `/internal/cron/resources/${provider}/${encodeURIComponent(providerId)}/detail`,
-        {
-          method: 'PATCH',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(patch)
-        },
         requestId
       ),
 

@@ -2,23 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ResourcesModule, shouldOverwriteSubjectId } from '../src/resources';
 
-it('returns the written visibility and expires only the matching Redis detail key', async () => {
-  const returning = vi
-    .fn()
-    .mockResolvedValueOnce([{ isDetailHidden: true }])
-    .mockResolvedValueOnce([]);
-  const where = vi.fn(() => ({ returning }));
-  const database = { update: () => ({ set: () => ({ where }) }), select: vi.fn() };
-  const del = vi.fn().mockResolvedValue(1);
-  const module = new ResourcesModule({ database, options: {}, publisherRedis: { del } } as any);
-  const patch = { isDetailHidden: true };
-
-  expect(await module.patchResourceDetail('dmhy', '123', patch)).toEqual(patch);
-  expect(await module.patchResourceDetail('dmhy', 'missing', patch)).toBeUndefined();
-  expect(del).toHaveBeenCalledExactlyOnceWith('details:dmhy:123');
-  expect(database.select).not.toHaveBeenCalled();
-});
-
 describe('resource subject id upsert policy', () => {
   it('preserves an existing subject id when re-indexing has no match by default', () => {
     expect(shouldOverwriteSubjectId(123, null)).toBe(false);
@@ -37,39 +20,57 @@ describe('resource subject id upsert policy', () => {
   });
 });
 
-describe('manual resource subject patches', () => {
-  function createModule(subjectId: number | null) {
-    const set = vi.fn();
-    const returning = vi.fn().mockResolvedValue([
-      {
-        id: 1,
-        provider: 'dmhy',
-        providerId: '723509',
-        title: 'resource'
-      }
-    ]);
-    set.mockReturnValue({ where: vi.fn().mockReturnValue({ returning }) });
-
-    const database = {
-      select: vi.fn().mockReturnValue({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockResolvedValue([
-            {
-              id: 1,
-              provider: 'dmhy',
-              providerId: '723509',
-              title: 'resource',
-              subjectId
-            }
-          ])
-        })
-      }),
-      update: vi.fn().mockReturnValue({ set })
+describe('manual resource patches', () => {
+  function createModule(subjectId: number | null, isDetailHidden = false) {
+    const row = {
+      id: 1,
+      provider: 'dmhy',
+      providerId: '723509',
+      title: 'resource',
+      subjectId,
+      isDetailHidden
     };
-    const module = new ResourcesModule({ database, options: {} } as any);
-
-    return { module, database, set };
+    const read = vi.fn().mockImplementation(async () => [{ ...row }]);
+    const set = vi.fn((fields) => ({
+      where: () => ({
+        returning: async () => {
+          for (const [key, value] of Object.entries(fields)) {
+            if (value !== undefined) Object.assign(row, { [key]: value });
+          }
+          return [{ ...row }];
+        }
+      })
+    }));
+    const tx = {
+      select: () => ({ from: () => ({ where: () => ({ for: read }) }) }),
+      update: vi.fn(() => ({ set }))
+    };
+    const module = new ResourcesModule({
+      database: { transaction: (fn: Function) => fn(tx) },
+      options: {}
+    } as any);
+    return { module, database: tx, set, read };
   }
+
+  it('stores subject and visibility together, preserves omitted values and reports idempotent patches', async () => {
+    const { module, set, read } = createModule(null);
+    const patch = (fields: Parameters<typeof module.patchResource>[2]) =>
+      module.patchResource('dmhy', '723509', fields);
+    expect(await patch({ subjectId: 200, isDetailHidden: true })).toMatchObject({
+      changed: true,
+      previous: { subjectId: null, isDetailHidden: false },
+      resource: { subjectId: 200, isDetailHidden: true }
+    });
+    expect(await patch({ subjectId: 300 })).toMatchObject({ resource: { isDetailHidden: true } });
+    expect(await patch({ isDetailHidden: true })).toMatchObject({ changed: false });
+    expect(await patch({ isDetailHidden: false })).toMatchObject({
+      changed: true,
+      resource: { subjectId: 300, isDetailHidden: false }
+    });
+    read.mockResolvedValueOnce([]);
+    expect(await patch({ isDetailHidden: true })).toBeUndefined();
+    expect(set).toHaveBeenCalledTimes(3);
+  });
 
   it('updates only the subject id and reports the previous value', async () => {
     const { module, set } = createModule(100);
@@ -93,10 +94,10 @@ describe('manual resource subject patches', () => {
     expect(result).toMatchObject({ changed: false, previous: { subjectId: 200 } });
   });
 
-  it('looks up the resource without updating subject id for a detail-only patch', async () => {
+  it('looks up the resource without updating subject id for a force-only patch', async () => {
     const { module, database } = createModule(null);
 
-    const result = await module.patchResource('dmhy', '723509', { detail: true });
+    const result = await module.patchResource('dmhy', '723509', { force: true });
 
     expect(database.update).not.toHaveBeenCalled();
     expect(result).toMatchObject({

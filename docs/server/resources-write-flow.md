@@ -254,21 +254,21 @@ Provider 详情路由的进程内 memo 仍缓存正常结果，但不缓存抛�
 PATCH /admin/resources/:provider/:providerId
 Content-Type: application/json
 
-{ "subjectId": 123, "detail": true }
+{ "subjectId": 123, "force": true }
 ```
 
 manager CLI 提供对应命令：
 
 ```bash
 pnpm manager admin patch <provider> <provider-id> \
-  [--subject <subject-id>] [--detail] --url <api-base-url>
+  [--subject <subject-id>] [--detail <true|false>] [--force] [--url <api-base-url>]
 ```
 
 manager 默认从 `.env` 或进程环境读取 `ADMIN_SECRET`，并以 `SECRET` 作为兼容回退；需要临时
 覆盖时仍可显式传入全局参数 `--secret <secret>`。避免在共享终端或日志环境中显式传入密钥，
 因为 pnpm 可能回显展开后的脚本命令。
 `--url` 可选，用于指定本地或其他环境的 API 地址；不传时使用 client 的默认线上地址。
-`--subject` 和 `--detail` 至少传一个，也可以同时使用。`detail: true` 会让 cron 绕过已有
+至少提供一个修改项。省略 `--subject` 保留现有绑定。省略 `--detail` 保留详情页可见性，传 `true` 显示，传 `false` 隐藏。`--subject` 和 `--detail` 可以在一次请求中修改，同一请求也可加 `--force`。`force: true` 会让 cron 绕过已有
 Redis detail cache 和详情过期时间，立即从上游重新抓取并覆盖 detail。
 请求由收到 HTTP 调用的 server 通过 `CRON_URL` 转交给 cron 的内网 HTTP 接口执行。传入 `subjectId` 时，cron 会确认
 subject 已存在于本地 `subjects` 表，再更新目标资源的 `subject_id`。修改成功后会广播 `resources.updated`
@@ -366,15 +366,11 @@ server 直接写库。
 
 ## Web 详情页管理
 
-`GET /admin/resources/:provider/:id/detail` 读取完整详情管理状态。`:id` 是规范的来源 ID，例如 DMHY 的数字 ID。使用既有 Bearer 鉴权，Server 转发至 Cron。只有管理响应包含 `detail.isDetailHidden`。公开详情 JSON、列表、RSS、Telegram、MCP 和 DSH 延续原有行为。
+`GET /admin/resources/:provider/:id` 返回 `{status, resource}`。`resource` 包含资源标识、标题、`subjectId` 和 `isDetailHidden`。`:id` 是规范的来源 ID，例如 DMHY 的数字 ID。查询由 Server 转发至 Cron，直接读取资源行，即使尚无抓取的详情正文也能管理。
 
-`PATCH` 同一路径，提交 `{"isDetailHidden":true}` 关闭该条 Web 详情页，提交 `{"isDetailHidden":false}` 恢复。成功读取或修改均返回完整状态，例如：
+`PATCH` 同一路径只修改显式提供的资源字段。提交 `{"isDetailHidden":true}` 关闭该条 Web 详情页，提交 `{"isDetailHidden":false}` 恢复。可以同时传入 `subjectId`；两个字段在同一事务更新。`force: true` 仍用于强制抓取正文。成功响应包含 `resource`、`previous` 和 `changed`，请求强刷时还包含 `detailRefreshed`。
 
-```json
-{"status":"OK","provider":"dmhy","providerId":"123","detail":{"isDetailHidden":true}}
-```
-
-重复提交相同状态幂等。空对象、额外字段和非布尔值返回 400，记录不存在返回 404。状态存储在 `resources.is_detail_hidden`，由数据库默认为 false。抓取、同步和原有的 `PATCH /admin/resources/:provider/:id` 加 `{"detail":true}` 强刷正文均保留该列。资源行、磁力、Subject 和重复资源关系各自沿用原有更新规则。
+实际修改会删除单条 Redis 详情键并沿用资源更新通知。重复设置同一隐藏状态仍尝试删键，返回 `changed: false`，不重复广播。旧字段 `detail` 会被忽略。空对象、未知字段和受支持字段的错误类型返回 400，记录不存在返回 404。抓取和同步保留管理员设置。公开详情 JSON、列表、RSS、Telegram、MCP 和 DSH 延续原有行为。
 
 ### 隐藏和恢复何时生效
 

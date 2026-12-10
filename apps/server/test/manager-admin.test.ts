@@ -31,28 +31,39 @@ describe('manager admin requests', () => {
   });
 
   it('validates and normalizes admin patch arguments', () => {
-    expect(parseAdminPatchArguments('dmhy', ' 723509 ', '200')).toEqual({
+    expect(parseAdminPatchArguments('dmhy', ' 723509 ', { subject: '200' })).toEqual({
       provider: 'dmhy',
       providerId: '723509',
       patch: { subjectId: 200 }
     });
-    expect(parseAdminPatchArguments('dmhy', '723509', undefined, true)).toEqual({
+    expect(parseAdminPatchArguments('dmhy', '723509', { force: true })).toEqual({
       provider: 'dmhy',
       providerId: '723509',
-      patch: { detail: true }
+      patch: { force: true }
     });
-    expect(parseAdminPatchArguments('dmhy', '723509', '200', true)).toEqual({
+    expect(parseAdminPatchArguments('dmhy', '723509', { subject: '200', force: true })).toEqual({
       provider: 'dmhy',
       providerId: '723509',
-      patch: { subjectId: 200, detail: true }
+      patch: { subjectId: 200, force: true }
     });
 
-    expect(() => parseAdminPatchArguments('unknown', '1', '200')).toThrow(
+    expect(() => parseAdminPatchArguments('unknown', '1', { subject: '200' })).toThrow(
       'Unsupported resource provider'
     );
-    expect(() => parseAdminPatchArguments('dmhy', '', '200')).toThrow('<provider-id>');
-    expect(() => parseAdminPatchArguments('dmhy', '1', '0')).toThrow('--subject');
-    expect(() => parseAdminPatchArguments('dmhy', '1', undefined)).toThrow('--subject or --detail');
+    expect(() => parseAdminPatchArguments('dmhy', '', { subject: '200' })).toThrow('<provider-id>');
+    expect(() => parseAdminPatchArguments('dmhy', '1', { subject: '0' })).toThrow('--subject');
+    expect(() => parseAdminPatchArguments('dmhy', '1', {})).toThrow('--subject');
+    expect(parseAdminPatchArguments('dmhy', '1', { detail: 'true' }).patch).toEqual({
+      isDetailHidden: false
+    });
+    expect(
+      parseAdminPatchArguments('dmhy', '1', { subject: '200', force: true, detail: 'false' }).patch
+    ).toEqual({
+      subjectId: 200,
+      force: true,
+      isDetailHidden: true
+    });
+    expect(() => parseAdminPatchArguments('dmhy', '1', { detail: 'yes' })).toThrow('--detail');
   });
 
   it('uses ADMIN_SECRET from the environment when --secret is omitted', async () => {

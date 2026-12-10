@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { bearerAuth } from 'hono/bearer-auth';
+import { validator } from 'hono/validator';
 
 import { SupportProviders } from '@animegarden/client';
 
@@ -19,26 +20,10 @@ export function defineAdminRoutes(sys: System, app: Hono<AppEnv>, jobs?: Resourc
 
         sync: (provider, range) => Response.json(jobs.queueSync(provider, range), { status: 202 }),
 
-        getResourceDetail: async (provider, providerId) => {
-          const detail = await sys.modules.resources.getResourceDetail(provider, providerId);
-
-          return detail
-            ? Response.json({ status: 'OK', provider, providerId, detail }, { headers })
-            : Response.json(
-                { status: 'ERROR', code: 'RESOURCE_NOT_FOUND' },
-                { status: 404, headers }
-              );
-        },
-
-        patchResourceDetail: async (provider, providerId, patch) => {
-          const detail = await sys.modules.resources.patchResourceDetail(
-            provider,
-            providerId,
-            patch
-          );
-
-          return detail
-            ? Response.json({ status: 'OK', provider, providerId, detail }, { headers })
+        get: async (provider, providerId) => {
+          const resource = await sys.modules.resources.getAdminResource(provider, providerId);
+          return resource
+            ? Response.json({ status: 'OK', resource }, { headers })
             : Response.json(
                 { status: 'ERROR', code: 'RESOURCE_NOT_FOUND' },
                 { status: 404, headers }
@@ -48,7 +33,7 @@ export function defineAdminRoutes(sys: System, app: Hono<AppEnv>, jobs?: Resourc
         patch: async (request) => {
           const result = await patchResource(sys, request);
 
-          return Response.json(result, { status: result.status === 'ERROR' ? 404 : 200 });
+          return Response.json(result, { status: result.status === 'ERROR' ? 404 : 200, headers });
         }
       }
     : createCronResourceClient(sys);
@@ -65,68 +50,50 @@ export function defineAdminRoutes(sys: System, app: Hono<AppEnv>, jobs?: Resourc
     } as const);
   });
 
-  for (const provider of SupportProviders) {
-    admin
-      .post(`/resources/${provider}`, async (c) => {
-        return operations.fetch(provider, c.get('requestId'));
-      })
-      .post(`/resources/${provider}/sync`, async (c) => {
-        const start = +(c.req.query('start') ?? '1');
-        const end = +(c.req.query('end') ?? '10');
-        return operations.sync(provider, { start, end }, c.get('requestId'));
-      });
+  const validateProvider = validator('param', (params, c) => {
+    const provider = SupportProviders.find((name) => name === params.provider);
+    return provider ? { provider } : c.notFound();
+  });
 
-    admin
-      .get(`/resources/${provider}/:id/detail`, (c) =>
-        operations.getResourceDetail(provider, c.req.param('id'), c.get('requestId'))
-      )
-      .patch(`/resources/${provider}/:id/detail`, async (c) => {
-        const payload = await c.req.json().catch(() => undefined);
-        if (typeof payload?.isDetailHidden !== 'boolean' || Object.keys(payload).length !== 1) {
-          return c.json({ status: 'ERROR', message: 'Expected a boolean isDetailHidden.' }, 400);
-        }
+  admin.post('/resources/:provider', validateProvider, (c) =>
+    operations.fetch(c.req.valid('param').provider, c.get('requestId'))
+  );
 
-        return operations.patchResourceDetail(
-          provider,
-          c.req.param('id'),
-          { isDetailHidden: payload.isDetailHidden },
-          c.get('requestId')
-        );
-      });
+  admin.post('/resources/:provider/sync', validateProvider, (c) => {
+    const start = +(c.req.query('start') ?? '1');
+    const end = +(c.req.query('end') ?? '10');
+    return operations.sync(c.req.valid('param').provider, { start, end }, c.get('requestId'));
+  });
 
-    admin.patch(`/resources/${provider}/:id`, async (c) => {
-      const payload = await c.req.json().catch(() => undefined);
-      const subjectId = payload?.subjectId;
-      const hasSubjectId = subjectId !== undefined;
-      const hasDetail = payload?.detail !== undefined;
-      const keys =
-        payload && typeof payload === 'object' && !Array.isArray(payload)
-          ? Object.keys(payload)
-          : [];
+  admin.get('/resources/:provider/:id', validateProvider, (c) =>
+    operations.get(c.req.valid('param').provider, c.req.param('id'), c.get('requestId'))
+  );
 
-      if (
-        (!hasSubjectId && payload?.detail !== true) ||
-        (hasSubjectId && (!Number.isInteger(subjectId) || subjectId <= 0)) ||
-        (hasDetail && payload.detail !== true) ||
-        keys.some((key) => key !== 'subjectId' && key !== 'detail')
-      ) {
-        return c.json(
-          {
-            status: 'ERROR',
-            message: 'Expected a positive integer subjectId or detail: true.'
-          } as const,
-          400
-        );
-      }
-
-      const providerId = c.req.param('id');
-      const patch = {
-        ...(hasSubjectId ? { subjectId } : {}),
-        ...(payload.detail === true ? { detail: true as const } : {})
-      };
-      return operations.patch({ provider, providerId, patch }, c.get('requestId'));
-    });
-  }
+  admin.patch('/resources/:provider/:id', validateProvider, async (c) => {
+    const { provider } = c.req.valid('param');
+    const payload = await c.req.json().catch(() => undefined);
+    const keys =
+      payload && typeof payload === 'object' && !Array.isArray(payload) ? Object.keys(payload) : [];
+    if (
+      !keys.length ||
+      keys.some((key) => !['subjectId', 'isDetailHidden', 'force', 'detail'].includes(key)) ||
+      ('subjectId' in payload &&
+        (!Number.isInteger(payload.subjectId) || payload.subjectId <= 0)) ||
+      ('isDetailHidden' in payload && typeof payload.isDetailHidden !== 'boolean') ||
+      ('force' in payload && payload.force !== true)
+    ) {
+      return c.json(
+        {
+          status: 'ERROR',
+          message:
+            'Expected a positive integer subjectId, a boolean isDetailHidden, or force: true.'
+        },
+        400
+      );
+    }
+    const providerId = c.req.param('id');
+    return operations.patch({ provider, providerId, patch: payload }, c.get('requestId'));
+  });
 
   app.route(jobs ? '/internal/cron' : '/admin', admin);
 

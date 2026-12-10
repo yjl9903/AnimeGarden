@@ -203,7 +203,7 @@ export class ResourcesJobCoordinator {
   }
 }
 
-/** Applies a validated manual subject correction and broadcasts the resource change. */
+/** Applies a validated resource patch and broadcasts changed fields. */
 export async function patchResource(
   sys: System,
   payload: ResourcePatchRequest
@@ -218,7 +218,7 @@ export async function patchResource(
   }
 
   let detailRefreshed: boolean | undefined;
-  if (payload.patch.detail) {
+  if (payload.patch.force) {
     await sys.modules.resources.details.deleteRedisCache(payload.provider, payload.providerId);
     detailRefreshed = await sys.modules.resources.details.forceRefreshByProviderId(
       payload.provider,
@@ -239,7 +239,7 @@ export async function patchResource(
     };
   }
 
-  if (result.changed) {
+  if (result.changed || payload.patch.isDetailHidden !== undefined) {
     await sys.modules.resources.details.deleteRedisCache(payload.provider, payload.providerId);
   }
 

@@ -149,16 +149,15 @@ for (const provider of SupportProviders) {
 
 app
   .command('admin patch <provider> <provider-id>', 'Manually patch one resource')
-  .option('--subject <subject-id>', 'Positive Bangumi subject id')
-  .option('--detail', 'Force refetch and update the resource detail')
+  .option('--subject <subject-id>', 'Set the Bangumi subject id (omit to keep the current binding)')
+  .option(
+    '--detail <boolean>',
+    'Show (true) or hide (false) the Web detail page (omit to keep its visibility)'
+  )
+  .option('--force', 'Force refetch and update the resource detail')
   .option('--url <url>', 'API Base URL')
   .action(async (provider, providerId, options) => {
-    const resource = parseAdminPatchArguments(
-      provider,
-      providerId,
-      options.subject,
-      options.detail
-    );
+    const resource = parseAdminPatchArguments(provider, providerId, options);
     const resp = await requestAdminAPI(
       `/admin/resources/${resource.provider}/${encodeURIComponent(resource.providerId)}`,
       {

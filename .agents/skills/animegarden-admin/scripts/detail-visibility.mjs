@@ -40,7 +40,7 @@ async function main() {
   const readOnly = action === 'status';
   const hidden = action === 'hide';
   const result = await requestAdminAPI(
-    `/admin/resources/${provider}/${encodeURIComponent(providerId)}/detail`,
+    `/admin/resources/${provider}/${encodeURIComponent(providerId)}`,
     {
       method: readOnly ? 'GET' : 'PATCH',
       body: readOnly ? undefined : JSON.stringify({ isDetailHidden: hidden }),
@@ -50,18 +50,17 @@ async function main() {
     values
   );
 
+  const resource = result?.resource;
   if (
     result?.status !== 'OK' ||
-    result.provider !== provider ||
-    result.providerId !== providerId ||
-    typeof result.detail?.isDetailHidden !== 'boolean' ||
-    (!readOnly && result.detail.isDetailHidden !== hidden)
+    resource?.provider !== provider ||
+    resource.providerId !== providerId ||
+    typeof resource.isDetailHidden !== 'boolean' ||
+    (!readOnly && resource.isDetailHidden !== hidden)
   ) {
     throw new Error('管理响应与请求的资源或状态不符，请用 status 核对。');
   }
-  console.log(
-    JSON.stringify({ status: result.status, provider, providerId, detail: result.detail })
-  );
+  console.log(JSON.stringify({ status: result.status, resource }));
 }
 
 main().catch((error) => {

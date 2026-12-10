@@ -166,11 +166,9 @@ async function readPatchPreview(path) {
     }
 
     assertPlanRecord(path, recordNumber, record);
-    const resource = parseAdminPatchArguments(
-      record.provider,
-      String(record.providerId),
-      record.targetSubjectId
-    );
+    const resource = parseAdminPatchArguments(record.provider, String(record.providerId), {
+      subject: record.targetSubjectId
+    });
     const key = resourceKey(resource.provider, resource.providerId);
     if (keys.has(key)) throw new Error(`${path}:${recordNumber} duplicates ${key}`);
     keys.add(key);
@@ -258,11 +256,9 @@ function buildPlans(records) {
   return records.flatMap((record) => {
     if (record.currentSubjectId === record.targetSubjectId) return [];
 
-    const resource = parseAdminPatchArguments(
-      record.provider,
-      String(record.providerId),
-      record.targetSubjectId
-    );
+    const resource = parseAdminPatchArguments(record.provider, String(record.providerId), {
+      subject: record.targetSubjectId
+    });
     return [
       {
         provider: resource.provider,

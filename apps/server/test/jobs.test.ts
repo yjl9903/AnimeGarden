@@ -154,6 +154,34 @@ describe('manual resource subject patches', () => {
     });
   });
 
+  it.each([true, false])(
+    'expires the visibility key and broadcasts only a change (changed=%s)',
+    async (changed) => {
+      const resource = {
+        id: 1,
+        provider: 'dmhy',
+        providerId: '123',
+        title: 'resource',
+        subjectId: null,
+        isDetailHidden: true
+      };
+      const { sys, deleteRedisCache, forceRefreshByProviderId, notifyRefreshedResources } =
+        createSystem({
+          changed,
+          previous: { subjectId: null, isDetailHidden: !changed },
+          resource
+        });
+      await patchResource(sys, {
+        provider: 'dmhy',
+        providerId: '123',
+        patch: { isDetailHidden: true }
+      });
+      expect(deleteRedisCache).toHaveBeenCalledExactlyOnceWith('dmhy', '123');
+      expect(forceRefreshByProviderId).not.toHaveBeenCalled();
+      expect(notifyRefreshedResources).toHaveBeenCalledTimes(changed ? 1 : 0);
+    }
+  );
+
   it('does not notify when the subject id is unchanged', async () => {
     const { sys, deleteRedisCache, forceRefreshByProviderId, notifyRefreshedResources } =
       createSystem({
@@ -197,7 +225,7 @@ describe('manual resource subject patches', () => {
     const response = await patchResource(sys, {
       provider: 'dmhy',
       providerId: '723509',
-      patch: { detail: true }
+      patch: { force: true }
     });
 
     expect(deleteRedisCache).toHaveBeenCalledWith('dmhy', '723509');

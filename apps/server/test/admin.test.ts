@@ -15,8 +15,7 @@ const secret = 'test-secret';
 const headers = { authorization: `Bearer ${secret}`, 'content-type': 'application/json' };
 const queueFetch = vi.fn();
 const queueSync = vi.fn();
-const getResourceDetail = vi.fn();
-const patchResourceDetail = vi.fn();
+const getAdminResource = vi.fn();
 const patchResource = vi.fn();
 const getSubject = vi.fn();
 const forceRefreshByProviderId = vi.fn();
@@ -38,8 +37,7 @@ beforeAll(async () => {
       providers: { fetchProviders: vi.fn().mockResolvedValue(new Map()) },
       subjects: { getSubject },
       resources: {
-        getResourceDetail,
-        patchResourceDetail,
+        getAdminResource,
         patchResource,
         details: { deleteRedisCache: vi.fn(), forceRefreshByProviderId }
       }
@@ -123,7 +121,7 @@ describe('admin resource requests over cron HTTP', () => {
     expect(queueSync).toHaveBeenCalledExactlyOnceWith('moe', { start: 3, end: 7 });
   });
 
-  it('passes subject and detail-only patches to the executor', async () => {
+  it('passes subject and force-only patches to the executor', async () => {
     const subject = await patch({ subjectId: 200 });
     expect(subject.status).toBe(200);
     expect(await subject.json()).toMatchObject({
@@ -133,59 +131,88 @@ describe('admin resource requests over cron HTTP', () => {
     });
     expect(patchResource).toHaveBeenCalledExactlyOnceWith('dmhy', '723509', { subjectId: 200 });
 
-    const detail = await patch({ detail: true });
-    expect(detail.status).toBe(200);
-    expect(await detail.json()).toMatchObject({ status: 'OK', detailRefreshed: true });
+    const refresh = await patch({ force: true });
+    expect(refresh.status).toBe(200);
+    expect(await refresh.json()).toMatchObject({ status: 'OK', detailRefreshed: true });
     expect(forceRefreshByProviderId).toHaveBeenCalledExactlyOnceWith('dmhy', '723509');
   });
 
-  it('forwards authenticated resource detail requests, including false, and validates the patch', async () => {
-    const url = '/admin/resources/dmhy/723509/detail';
-    getResourceDetail.mockResolvedValue({ isDetailHidden: false });
-    patchResourceDetail.mockImplementation((_provider, _id, patch) => patch);
-    expect((await server.request(url)).status).toBe(401);
-    const state = { status: 'OK', provider: 'dmhy', providerId: '723509' };
-    const read = await server.request(url, { headers });
-    expect(read.status).toBe(200);
-    expect(await read.json()).toEqual({ ...state, detail: { isDetailHidden: false } });
-    expect(patchResourceDetail).not.toHaveBeenCalled();
-    for (const isDetailHidden of [true, true, false]) {
-      const response = await server.request(url, {
-        method: 'PATCH',
-        headers,
-        body: JSON.stringify({ isDetailHidden })
-      });
-      expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ ...state, detail: { isDetailHidden } });
-    }
-    for (const payload of [
-      {},
-      [],
-      null,
-      { isDetailHidden: 1 },
-      { isDetailHidden: 'false' },
-      { isDetailHidden: true, other: 1 }
+  it('hides and restores a resource through the same PATCH endpoint', async () => {
+    const resource = {
+      id: 1,
+      title: 'resource',
+      provider: 'dmhy',
+      providerId: '723509',
+      subjectId: 100,
+      isDetailHidden: false
+    };
+    patchResource.mockImplementation((_provider, _id, { isDetailHidden }) => {
+      const previous = { subjectId: resource.subjectId, isDetailHidden: resource.isDetailHidden };
+      resource.isDetailHidden = isDetailHidden;
+      return { previous, changed: previous.isDetailHidden !== isDetailHidden, resource };
+    });
+    for (const [isDetailHidden, changed] of [
+      [true, true],
+      [true, false],
+      [false, true]
     ]) {
-      expect(
-        (await server.request(url, { method: 'PATCH', headers, body: JSON.stringify(payload) }))
-          .status
-      ).toBe(400);
+      const response = await patch({ isDetailHidden });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        status: 'OK',
+        changed,
+        resource: { isDetailHidden }
+      });
     }
-    expect(getResourceDetail).toHaveBeenCalledExactlyOnceWith('dmhy', '723509');
-    expect(patchResourceDetail).toHaveBeenCalledTimes(3);
-    getResourceDetail.mockResolvedValueOnce(undefined);
-    patchResourceDetail.mockResolvedValueOnce(undefined);
-    for (const method of ['GET', 'PATCH']) {
-      expect(
-        (
-          await server.request(url, {
-            method,
-            headers,
-            body: method === 'PATCH' ? '{"isDetailHidden":false}' : undefined
-          })
-        ).status
-      ).toBe(404);
-    }
+    expect(forceRefreshByProviderId).not.toHaveBeenCalled();
+  });
+
+  it('ignores detail when sent alone or alongside a subject change', async () => {
+    patchResource.mockResolvedValueOnce({
+      changed: false,
+      previous: { subjectId: 100 },
+      resource: { subjectId: 100 }
+    });
+    const unchanged = await patch({ detail: true });
+    expect(unchanged.status).toBe(200);
+    expect(await unchanged.json()).toMatchObject({ changed: false, resource: { subjectId: 100 } });
+
+    const updated = await patch({ subjectId: 200, detail: true });
+    expect(updated.status).toBe(200);
+    expect(await updated.json()).toMatchObject({ changed: true, resource: { subjectId: 200 } });
+    expect(forceRefreshByProviderId).not.toHaveBeenCalled();
+  });
+
+  it('uses one resource shape for GET and mixed PATCH requests', async () => {
+    const resource = {
+      id: 1,
+      provider: 'dmhy',
+      providerId: '723509',
+      title: 'resource',
+      subjectId: null,
+      isDetailHidden: true
+    };
+    getAdminResource.mockResolvedValue(resource);
+    const path = '/admin/resources/dmhy/723509';
+    expect((await server.request(path)).status).toBe(401);
+    const read = await server.request(path, { headers });
+    expect(await read.json()).toEqual({ status: 'OK', resource });
+    const fields = { subjectId: 200, isDetailHidden: false, force: true };
+    patchResource.mockResolvedValue({
+      previous: { subjectId: null, isDetailHidden: true },
+      changed: true,
+      resource: { ...resource, subjectId: 200, isDetailHidden: false }
+    });
+    const written = await patch(fields);
+    expect(await written.json()).toMatchObject({
+      status: 'OK',
+      detailRefreshed: true,
+      resource: { subjectId: 200, isDetailHidden: false }
+    });
+    expect(patchResource).toHaveBeenCalledExactlyOnceWith('dmhy', '723509', fields);
+    expect(forceRefreshByProviderId).toHaveBeenCalledOnce();
+    getAdminResource.mockResolvedValueOnce(undefined);
+    expect((await server.request(path, { headers })).status).toBe(404);
   });
 
   it('returns domain 404s from cron', async () => {
@@ -200,11 +227,34 @@ describe('admin resource requests over cron HTTP', () => {
     expect(await resource.json()).toMatchObject({ code: 'RESOURCE_NOT_FOUND' });
   });
 
+  it('returns 404 for unsupported providers before processing the request', async () => {
+    for (const [method, path] of [
+      ['POST', '/admin/resources/unknown'],
+      ['POST', '/admin/resources/unknown/sync'],
+      ['GET', '/admin/resources/unknown/123'],
+      ['PATCH', '/admin/resources/unknown/123']
+    ]) {
+      expect((await server.request(path, { method, headers })).status).toBe(404);
+    }
+    expect(queueFetch).not.toHaveBeenCalled();
+    expect(queueSync).not.toHaveBeenCalled();
+    expect(getAdminResource).not.toHaveBeenCalled();
+    expect(patchResource).not.toHaveBeenCalled();
+  });
+
   it('validates the patch even when cron is unavailable', async () => {
     const saved = options.cronUrl;
     options.cronUrl = '';
     try {
-      for (const body of [{ subjectId: 0 }, {}, { detail: false }, { title: 'unsupported' }]) {
+      for (const body of [
+        { subjectId: 0 },
+        {},
+        { force: false },
+        { title: 'unsupported' },
+        { isDetailHidden: 'false' },
+        { isDetailHidden: null },
+        []
+      ]) {
         expect((await patch(body)).status).toBe(400);
       }
       expect((await patch({ subjectId: 200 })).status).toBe(503);
