@@ -11471,7 +11471,7 @@ snapshots:
       '@cloudflare/build-output-utils': 1.0.0
       '@cloudflare/config': 1.0.0
       '@cloudflare/runtime-types': 1.0.0(@types/node@26.6.11)
-      miniflare: 5.20261207.0(@types/node@26.6.11)
+      miniflare: 5.20261207.1(@types/node@26.6.11)
     transitivePeerDependencies:
       - '@types/node'
       - bufferutil
