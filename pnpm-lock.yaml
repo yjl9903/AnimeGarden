@@ -478,11 +478,11 @@ importers:
         specifier: 1.2.30
         version: 1.2.30
       '@iconify-json/devicon':
-        specifier: 1.2.89
-        version: 1.2.89
+        specifier: 1.2.90
+        version: 1.2.90
       '@iconify-json/fluent':
-        specifier: 1.2.62
-        version: 1.2.62
+        specifier: 1.2.63
+        version: 1.2.63
       '@iconify-json/mage':
         specifier: 1.2.4
         version: 1.2.4
@@ -1982,11 +1982,11 @@ packages:
   '@iconify-json/carbon@1.2.30':
     resolution: {integrity: sha512-54GoLfi17qzhbdwOAbYvzpRBz2QNYAekghLyEHv1GpQN/Jmd3c/la8T71109n8lfmyWknPcLi/+OTAIT1VL0IA==}
 
-  '@iconify-json/devicon@1.2.89':
-    resolution: {integrity: sha512-KxV7lHS5Rd6yEXNhckz+c1TdeqaMFSFMd4c/9VR0Hx3I/8v8bk3AeZEAElPvIlcjs188B/gszIMEpbzXyELzVQ==}
+  '@iconify-json/devicon@1.2.90':
+    resolution: {integrity: sha512-6pf9q89wG0K+0N2/5MaoJKZEylF5856U1TZ9lKxiuQQKcrFGWCDqrJJsH9n0Pwh4WDGov5MBdpkxHdI0WRqShw==}
 
-  '@iconify-json/fluent@1.2.62':
-    resolution: {integrity: sha512-KCwk3D5pjLPjOWRkCKCndVNHqMVzgpBPQppumZu3vnrFKJ3eg1AVsWmNmF1w4zC7HzC1CMAByr/8Fzs5CYIoRA==}
+  '@iconify-json/fluent@1.2.63':
+    resolution: {integrity: sha512-AsuOrEiEuafjzjPrTM2Etv7NpZR+U4Ae3W6Fcp24sFHTGJC2+XbbIDDZmDbmYihmq/5OCED9bSJS29b/wgvxRw==}
 
   '@iconify-json/mage@1.2.4':
     resolution: {integrity: sha512-QZnjHtV/RP9/bF6n7bHSnXMPX/MW5dpHqOH2pEHiEytUx76OKrUZ55YBFwrAxPz5f3BoCeWMY1wyEQQD36Bkkw==}
@@ -8877,11 +8877,11 @@ snapshots:
     dependencies:
       '@iconify/types': 2.0.0
 
-  '@iconify-json/devicon@1.2.89':
+  '@iconify-json/devicon@1.2.90':
     dependencies:
       '@iconify/types': 2.0.0
 
-  '@iconify-json/fluent@1.2.62':
+  '@iconify-json/fluent@1.2.63':
     dependencies:
       '@iconify/types': 2.0.0
 
