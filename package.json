@@ -29,12 +29,12 @@
     "preversion": "turbo run test:ci"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261208.1",
+    "@cloudflare/workers-types": "5.20261209.1",
     "@flydotio/dockerfile": "0.7.12",
     "@total-typescript/ts-reset": "0.6.1",
     "@types/better-sqlite3": "9.6.0",
     "@types/fs-extra": "11.0.4",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "@vite-pwa/assets-generator": "2.0.0",
     "bumpp": "latest",
     "cf": "1.0.0",
@@ -47,9 +47,9 @@
     "unbuild": "3.6.1",
     "vite": "8.4.2",
     "vitest": "5.1.2",
-    "wrangler": "4.172.1"
+    "wrangler": "4.173.1"
   },
-  "packageManager": "pnpm@12.28.0",
+  "packageManager": "pnpm@12.29.0",
   "engines": {
     "node": ">=v24.0.0"
   }
