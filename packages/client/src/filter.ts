@@ -1,17 +1,20 @@
 import type { ResolvedFilterOptions, Resource } from './types';
 
-import { normalizeTitle } from './utils';
+import {
+  BANGUMI_BANNED_FANSUBS,
+  BANGUMI_BANNED_PUBLISHERS,
+  makeTitleFilter,
+  normalizeTitleFilter
+} from '@animegarden/shared';
 
+/** Filter API results locally. Full-text search requires the server's tokenized index. */
 export function makeResourcesFilter(filter: Omit<ResolvedFilterOptions, 'duplicate'>) {
   const conds: Array<(res: Resource) => boolean> = [];
 
   const {
     provider,
-    include,
-    keywords,
-    exclude,
+    preset,
     subjects,
-    search,
     publishers,
     fansubs,
     types,
@@ -23,34 +26,18 @@ export function makeResourcesFilter(filter: Omit<ResolvedFilterOptions, 'duplica
     conds.push((r) => r.provider === provider);
   }
 
-  if (
-    (include && include.length > 0) ||
-    (keywords && keywords.length > 0) ||
-    (exclude && exclude.length > 0)
-  ) {
-    conds.push((r) => {
-      const title = normalizeTitle(r.title).toLowerCase();
-      return (
-        (!include?.length ||
-          include
-            .map((i) => normalizeTitle(i).toLocaleLowerCase())
-            .some((i) => title.indexOf(i.toLocaleLowerCase()) !== -1)) &&
-        (!keywords?.length ||
-          keywords
-            .map((i) => normalizeTitle(i).toLocaleLowerCase())
-            .every((i) => title.indexOf(i) !== -1)) &&
-        (!exclude?.length ||
-          exclude
-            .map((i) => normalizeTitle(i).toLocaleLowerCase())
-            .every((i) => title.indexOf(i) === -1))
-      );
-    });
-  }
+  const titleFilter = makeTitleFilter(normalizeTitleFilter(filter));
+  if (titleFilter) conds.push(titleFilter);
+
   if (subjects && subjects.length > 0) {
     conds.push((r) => subjects.some((s) => r.subjectId === s));
   }
-  if (search && search.length > 0) {
-    // TODO: search
+  if (preset === 'bangumi') {
+    conds.push(
+      (r) =>
+        !BANGUMI_BANNED_PUBLISHERS.includes(r.publisher.name) &&
+        (!r.fansub || !BANGUMI_BANNED_FANSUBS.includes(r.fansub.name))
+    );
   }
 
   if ((publishers && publishers.length > 0) || (fansubs && fansubs.length > 0)) {

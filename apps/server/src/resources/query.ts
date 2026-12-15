@@ -27,14 +27,23 @@ import {
   normalizeTitle,
   transformResourceHref
 } from '@animegarden/client';
-import { removePunctuations } from '@animegarden/shared';
+import {
+  BANGUMI_BANNED_FANSUBS,
+  BANGUMI_BANNED_PUBLISHERS,
+  normalizeTitleFilter,
+  removePunctuations
+} from '@animegarden/shared';
 
 import type { Database } from '../connect/database.ts';
 import type { System, Notification } from '../system/index.ts';
 
 import { resources } from '../schema/resources.ts';
 import { memo, jieba, nextTick } from '../utils/index.ts';
-import { isDatabaseStatementTimeoutError, retryDatabaseFn } from '../utils/database.ts';
+import {
+  isDatabaseStatementTimeoutError,
+  retryDatabaseFn,
+  toLikePattern
+} from '../utils/database.ts';
 import {
   MAX_RESOURCES_TASK_COUNT,
   RESOURCES_TASK_PREFETCH_COUNT,
@@ -46,7 +55,7 @@ import type { DatabaseResource, RedisQueryResource, DatabaseFilterOptions } from
 
 import { transformDatabaseUser } from './transform.ts';
 import { TitlePool, MagnetPool, TrackerPool } from './pool.ts';
-import { BANGUMI_BANNED_FANSUBS, BANGUMI_BANNED_PUBLISHERS, buildFilterConds } from './filter.ts';
+import { buildFilterConds } from './filter.ts';
 
 export type FoundResource = Omit<
   Jsonify<Resource<{ tracker: true; metadata: true }>>,
@@ -397,27 +406,7 @@ export class QueryManager {
               ?.filter(Boolean)
               ?.map((t) => normalizeTitle(t).toLowerCase())
           : undefined,
-      include:
-        filter.include && filter.include.length > 0
-          ? filter.include
-              ?.map((t) => t.trim())
-              ?.filter(Boolean)
-              ?.map((t) => normalizeTitle(t).toLowerCase())
-          : undefined,
-      keywords:
-        filter.keywords && filter.keywords.length > 0
-          ? filter.keywords
-              ?.map((t) => t.trim())
-              ?.filter(Boolean)
-              ?.map((t) => normalizeTitle(t).toLowerCase())
-          : filter.keywords,
-      exclude:
-        filter.exclude && filter.exclude.length > 0
-          ? filter.exclude
-              ?.map((t) => t.trim())
-              ?.filter(Boolean)
-              ?.map((t) => normalizeTitle(t).toLowerCase())
-          : undefined
+      ...normalizeTitleFilter(filter)
     };
   }
 
@@ -674,21 +663,15 @@ export class QueryManager {
       conds.push(sql`(${resources.titleSearch} @@ to_tsquery('simple', ${tsquery}))`);
     }
 
-    if (include && include.length > 0) {
-      if (include.length === 1) {
-        conds.push(ilike(resources.titleAlt, `%${include[0]}%`));
-      } else {
-        const ic = or(...include.map((i) => ilike(resources.titleAlt, `%${i}%`)));
-        ic && conds.push(ic);
-      }
+    // ILIKE must treat title fragments literally, just like the in-memory matcher.
+    if (include?.length) {
+      conds.push(or(...include.map((term) => ilike(resources.titleAlt, toLikePattern(term))))!);
     }
-
-    if (keywords && keywords.length > 0) {
-      conds.push(...keywords.map((i) => ilike(resources.titleAlt, `%${i}%`)));
+    if (keywords?.length) {
+      conds.push(...keywords.map((term) => ilike(resources.titleAlt, toLikePattern(term))));
     }
-
-    if (exclude && exclude.length > 0) {
-      conds.push(...exclude.map((i) => notIlike(resources.titleAlt, `%${i}%`)));
+    if (exclude?.length) {
+      conds.push(...exclude.map((term) => notIlike(resources.titleAlt, toLikePattern(term))));
     }
 
     // 支持 preset
@@ -705,7 +688,10 @@ export class QueryManager {
           (name) => this.system.modules.teams.getByName(name)?.id
         ).filter((id) => id !== undefined);
         if (bannedFansubs.length > 0) {
-          conds.push(notInArray(resources.fansubId, bannedFansubs));
+          // NULL NOT IN (...) is unknown in SQL. Unaffiliated releases pass the preset.
+          conds.push(
+            or(isNull(resources.fansubId), notInArray(resources.fansubId, bannedFansubs))!
+          );
         }
         break;
       }

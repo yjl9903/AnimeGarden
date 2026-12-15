@@ -106,6 +106,7 @@ export const Search = memo(() => {
       stringifySearchTextAsync(queryClient, search, abort.signal)
         .then((content) => {
           inputStore.setState(() => content);
+          setSearch(content);
         })
         .catch((error) => {
           if (abort.signal.aborted) return;
@@ -114,6 +115,7 @@ export const Search = memo(() => {
         });
     } else if (locationState.trigger === 'search' && typeof locationState.input === 'string') {
       inputStore.setState(() => locationState.input!);
+      setSearch(locationState.input);
     }
 
     // 清除 location.state
@@ -200,7 +202,7 @@ export const Search = memo(() => {
         });
 
         stopFetch();
-        goTo(await resolveSearchURL(queryClient, target));
+        goTo(await resolveSearchURL(queryClient, target), target);
         disable();
       }
     },

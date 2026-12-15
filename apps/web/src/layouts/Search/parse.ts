@@ -157,7 +157,8 @@ export function parseSearchInput(input: string): SearchInputResult {
     }
   }
 
-  if (include.length > 0 || keywords.length > 0 || exclude.length > 0) {
+  // Only an explicit title operator turns plain words into alternative title matches.
+  if (include.length > 0) {
     include.push(...search);
     search.splice(0, search.length);
   }

@@ -60,23 +60,23 @@ export function stringifySearchText(
 
   if (filter.search) {
     content.push(...filter.search.map((f) => wrap(f)));
-  } else {
-    if (filter.include && filter.include.length > 0) {
-      content.push(...filter.include.map((f) => '标题:' + wrap(f)));
-    }
-    if (filter.keywords) {
-      content.push(...filter.keywords.map((t) => '包含:' + wrap(t)));
-    }
-    if (filter.exclude) {
-      content.push(...filter.exclude.map((t) => '排除:' + wrap(t)));
-    }
+  } else if (filter.include && filter.include.length > 0) {
+    content.push(...filter.include.map((f) => '标题:' + wrap(f)));
+  }
+
+  // Both full-text search and title matching support required and excluded terms.
+  if (filter.keywords) {
+    content.push(...filter.keywords.map((t) => '包含:' + wrap(t)));
+  }
+  if (filter.exclude) {
+    content.push(...filter.exclude.map((t) => '排除:' + wrap(t)));
   }
 
   if (filter.publishers) {
-    content.push(...filter.publishers.map((f) => '发布者:' + f));
+    content.push(...filter.publishers.map((f) => '发布者:' + wrap(f)));
   }
   if (filter.fansubs) {
-    content.push(...filter.fansubs.map((f) => '字幕组:' + f));
+    content.push(...filter.fansubs.map((f) => '字幕组:' + wrap(f)));
   }
   if (filter.types) {
     for (const type of filter.types) {
@@ -102,16 +102,11 @@ export function stringifySearchText(
   }
 
   function wrap(t: string) {
-    if (t.indexOf(' ') !== -1) return `"${dewrap(t).replace(/"/g, '\\"')}"`;
-    else return dewrap(t);
-  }
-
-  function dewrap(t: string) {
-    if (t.at(0) === '"' && t.at(-1) === '"') {
-      return t.slice(1, t.length - 1);
-    } else {
-      return t;
+    // Escape literal quotes and backslashes consumed by splitWords.
+    if (/[\s\\'"“”]/.test(t)) {
+      return `"${t.replace(/[\\"]/g, '\\$&')}"`;
     }
+    return t;
   }
 }
 

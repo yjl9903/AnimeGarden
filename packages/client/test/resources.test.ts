@@ -315,16 +315,47 @@ describe('fetchResources', () => {
 });
 
 describe('makeResourcesFilter', () => {
-  it('treats an empty include array as unrestricted when paired with keywords or exclude', () => {
-    const resource = {
-      ...createResource(1),
-      title: '[Subs] Show 1080p',
-      createdAt: new Date('2026-05-08T00:00:00.000Z'),
-      fetchedAt: new Date('2026-05-08T00:00:00.000Z')
-    } as unknown as Resource;
+  const resource: Resource = {
+    ...createResource(1),
+    title: '[Subs] Show 1080p',
+    createdAt: new Date('2026-05-08T00:00:00.000Z'),
+    fetchedAt: new Date('2026-05-08T00:00:00.000Z')
+  };
 
+  it('treats an empty include array as unrestricted when paired with keywords or exclude', () => {
     expect(makeResourcesFilter({ include: [], keywords: ['1080p'] })(resource)).toBe(true);
     expect(makeResourcesFilter({ include: [], exclude: ['720p'] })(resource)).toBe(true);
     expect(makeResourcesFilter({ include: [], exclude: ['1080p'] })(resource)).toBe(false);
+  });
+
+  it('normalizes title terms, ignores blanks and matches SQL metacharacters literally', () => {
+    const filter = makeResourcesFilter({
+      include: [' ', ' 作品 ', ' OTHER '],
+      keywords: [' １０８０Ｐ ', '簡中', ''],
+      exclude: [' ', ' 合集 ', '50%']
+    });
+    expect(filter({ ...resource, title: '作品 1080p 简中 500' })).toBe(true);
+    expect(filter({ ...resource, title: 'Other 1080p 简中 50%' })).toBe(false);
+    expect(filter({ ...resource, title: 'OVA 1080p 简中' })).toBe(false);
+    expect(filter({ ...resource, title: '作品 1080p' })).toBe(false);
+    expect(makeResourcesFilter({ include: ['S_ow'] })(resource)).toBe(false);
+    expect(makeResourcesFilter({ include: ['  '], exclude: [''] })(resource)).toBe(true);
+  });
+
+  it('respects search precedence while refining server results with keywords', () => {
+    const filter = makeResourcesFilter({
+      search: ['Show'],
+      include: ['Other'],
+      keywords: ['1080p']
+    });
+    expect(filter(resource)).toBe(true);
+    expect(filter({ ...resource, title: 'Show 720p' })).toBe(false);
+  });
+
+  it('keeps unaffiliated releases and applies both bangumi blocklists', () => {
+    const filter = makeResourcesFilter({ preset: 'bangumi' });
+    expect(filter(resource)).toBe(true);
+    expect(filter({ ...resource, fansub: { id: 2, name: 'GMTeam' } })).toBe(false);
+    expect(filter({ ...resource, publisher: { id: 3, name: 'Resona' } })).toBe(false);
   });
 });

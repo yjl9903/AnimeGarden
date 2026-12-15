@@ -2,6 +2,8 @@ export * from './retry';
 
 export * from './title';
 
+export * from './resources';
+
 export * from './string';
 
 export * from './torrent';

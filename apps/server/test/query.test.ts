@@ -1,3 +1,4 @@
+import { drizzle } from 'drizzle-orm/pg-proxy';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hash } from 'ohash';
 
@@ -303,6 +304,73 @@ describe('query cache garbage collection', () => {
     expect(
       (manager.resources as Map<string, Map<string, DatabaseResource>>).has(resource.provider)
     ).toBe(false);
+  });
+});
+
+describe('resource filters', () => {
+  it('uses literal title fragments for SQL and Task filtering', async () => {
+    const { manager } = createManager();
+    const execute = vi.fn(async (_sql: string, _params: unknown[]) => ({ rows: [] }));
+    manager.system.database = drizzle(execute);
+    const options = manager.normalizeDatabaseFilterOptions({
+      include: [' ', ' SAC_2045 ', '100%'],
+      keywords: [String.raw`A\B`, ' 1080P '],
+      exclude: ['  ', '50%_OFF']
+    });
+
+    await manager.findFromDatabase(options, 0, 10);
+    const [sql, params] = execute.mock.calls[0];
+    expect(sql).toMatch(/ilike \$\d+ or .* ilike \$\d+\) and .* ilike .* not ilike /i);
+    expect(params.slice(1, -1)).toEqual([
+      '%sac\\_2045%',
+      '%100\\%%',
+      '%a\\\\b%',
+      '%1080p%',
+      '%50\\%\\_off%'
+    ]);
+
+    const task = new Task(manager, 'titles', options);
+    task.resources = ['SAC_2045', 'SACX2045', '100%', '1000', '100% 50%_OFF'].map((title, i) => ({
+      ...createResource(i + 1),
+      title: title + String.raw` A\B 1080P`
+    }));
+    const result = await task.fetch(options, 1, 10);
+    expect(result.resources.map((r) => r.id)).toEqual([1, 3]);
+  });
+
+  it('ignores a blank include without dropping the remaining keyword or exclusion', async () => {
+    const { manager } = createManager();
+    const options = manager.normalizeDatabaseFilterOptions({
+      include: [' '],
+      keywords: [' 1080p '],
+      exclude: ['合集']
+    });
+    const task = new Task(manager, 'keywords', options);
+    task.resources = ['1080p', '720p', '1080p 合集'].map((title, i) => ({
+      ...createResource(i + 1),
+      title
+    }));
+    const result = await task.fetch(options, 1, 10);
+    expect(result.resources.map((r) => r.id)).toEqual([1]);
+  });
+
+  it('keeps NULL fansubs in bangumi SQL and cached results', async () => {
+    const { manager } = createManager();
+    const execute = vi.fn(async (_sql: string) => ({ rows: [] }));
+    manager.system.database = drizzle(execute);
+    manager.system.modules.users = { getByName: () => undefined };
+    manager.system.modules.teams = {
+      getByName: (name: string) => (name === 'GMTeam' ? { id: 7 } : undefined)
+    };
+    const options = { preset: 'bangumi' } as const;
+
+    await manager.findFromDatabase(options, 0, 10);
+    expect(execute.mock.calls[0][0]).toMatch(/"fansub_id" is null or .*"fansub_id" not in/i);
+
+    const task = new Task(manager, 'bangumi', options);
+    task.resources = [null, 7, 8].map((fansubId, i) => ({ ...createResource(i + 1), fansubId }));
+    const result = await task.fetch(options, 1, 10);
+    expect(result.resources.map((r) => r.id)).toEqual([1, 3]);
   });
 });
 

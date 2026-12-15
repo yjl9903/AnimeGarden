@@ -1,21 +1,14 @@
-import { normalizeTitle } from '@animegarden/shared';
+import {
+  BANGUMI_BANNED_FANSUBS,
+  BANGUMI_BANNED_PUBLISHERS,
+  makeTitleFilter
+} from '@animegarden/shared';
 
 import type { System } from '../system/index.ts';
 
 import type { DatabaseFilterOptions, DatabaseResource } from './types.ts';
 
-export const BANGUMI_BANNED_FANSUBS = [
-  'Kirara Fantasia', // RAWs 搬运组, 刷屏
-  '沸班亚马制作组', //
-  'GMTeam' // 国漫
-];
-
-export const BANGUMI_BANNED_PUBLISHERS = [
-  'Resona', // 国漫
-  '百度云盘', // 国漫
-  'Lanborey' // 国漫
-];
-
+/** Apply the normalized database filters to cached resources. */
 export function buildFilterConds(system: System, filter: DatabaseFilterOptions) {
   const conds: Array<(r: DatabaseResource) => boolean> = [];
   const {
@@ -27,10 +20,7 @@ export function buildFilterConds(system: System, filter: DatabaseFilterOptions) 
     types,
     subjects,
     before,
-    after,
-    include,
-    keywords,
-    exclude
+    after
   } = filter;
 
   if (provider) {
@@ -40,20 +30,9 @@ export function buildFilterConds(system: System, filter: DatabaseFilterOptions) 
     conds.push((r) => r.duplicatedId === null || r.duplicatedId === undefined);
   }
 
-  if (
-    (include && include.length > 0) ||
-    (keywords && keywords.length > 0) ||
-    (exclude && exclude.length > 0)
-  ) {
-    conds.push((r) => {
-      const title = normalizeTitle(r.title).toLowerCase();
-      return (
-        (!include?.length || include.some((i) => title.indexOf(i) !== -1)) &&
-        (!keywords?.length || keywords.every((i) => title.indexOf(i) !== -1)) &&
-        (!exclude?.length || exclude.every((i) => title.indexOf(i) === -1))
-      );
-    });
-  }
+  const titleFilter = makeTitleFilter(filter);
+  if (titleFilter) conds.push(titleFilter);
+
   if (subjects && subjects.length > 0) {
     conds.push((r) => subjects.some((s) => r.subjectId === s));
   }

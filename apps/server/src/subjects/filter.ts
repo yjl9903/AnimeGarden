@@ -2,6 +2,8 @@ import { normalizeTitle } from '@animegarden/client';
 import { and, gte, ilike, lte, notIlike, or } from 'drizzle-orm';
 
 import { resources } from '../schema/resources.ts';
+import { toLikePattern } from '../utils/database.ts';
+
 import type { Subject } from './schema.ts';
 
 export type NormalizedSubjectSearch = {
@@ -75,9 +77,4 @@ export function buildSubjectSearchSql(search: Subject['search']) {
       ? undefined
       : lte(resources.createdAt, new Date(normalized.before))
   );
-}
-
-/** Escape PostgreSQL LIKE metacharacters so subject search terms are matched literally. */
-function toLikePattern(value: string) {
-  return `%${value.replace(/[\\%_]/g, '\\$&')}%`;
 }

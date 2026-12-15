@@ -72,3 +72,8 @@ export function retryDatabaseFn<T>(fn: () => Promise<T>, options: DatabaseRetryO
     shouldRetry: shouldRetryDatabaseError
   });
 }
+
+/** Escape PostgreSQL LIKE metacharacters so title terms are matched literally. */
+export function toLikePattern(value: string) {
+  return `%${value.replace(/[\\%_]/g, '\\$&')}%`;
+}

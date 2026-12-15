@@ -35,13 +35,57 @@ describe('search utils', () => {
     const filter = parseSearchInput('葬送 简体 包含:1080p 排除:繁体 类型:动画');
 
     expect(filter).toMatchObject({
-      search: [],
-      include: ['葬送', '简体'],
+      search: ['葬送', '简体'],
+      include: [],
       keywords: ['1080p'],
       exclude: ['繁体'],
       types: ['动画'],
       subjects: []
     });
+  });
+
+  it('keeps full-text search and both keyword groups on preview and resubmission', async () => {
+    const params = new URLSearchParams({
+      exclude: '合集',
+      fansub: 'Some Group',
+      keyword: '1080p',
+      search: 'Work Title'
+    });
+    const input = await stringifySearchTextAsync(queryClient, params);
+
+    expect(input).toBe('"Work Title" 包含:1080p 排除:合集 字幕组:"Some Group"');
+    expect(parseSearchInput(input)).toMatchObject({
+      search: ['Work Title'],
+      include: [],
+      keywords: ['1080p'],
+      exclude: ['合集']
+    });
+    const submitted = await resolveSearchURL(queryClient, input);
+    expect(submitted).toBe('/resources/1?' + params.toString());
+  });
+
+  it.each([
+    ['A B', 'search=A&search=B'],
+    ['A B +1080p', 'keyword=1080p&search=A&search=B'],
+    ['A C 包含:1080p', 'keyword=1080p&search=A&search=C'],
+    ['A B -PV', 'exclude=PV&search=A&search=B'],
+    ['+1080p -PV', 'exclude=PV&keyword=1080p'],
+    ['标题:A 标题:B', 'include=A&include=B'],
+    ['标题:A B +1080p', 'include=A&include=B&keyword=1080p'],
+    ['A 匹配：B -PV', 'exclude=PV&include=A&include=B'],
+    ['title:A B', 'include=A&include=B']
+  ])('uses title matching only for explicit title operators in %s', async (input, query) => {
+    expect(await resolveSearchURL(queryClient, input)).toBe('/resources/1?' + query);
+  });
+
+  it('round-trips literal quotes and backslashes in title filters', async () => {
+    const params = new URLSearchParams({
+      exclude: 'A "quoted" word',
+      include: 'Work Title',
+      keyword: String.raw`A\B`
+    });
+    const input = await stringifySearchTextAsync(queryClient, params);
+    expect(await resolveSearchURL(queryClient, input)).toBe('/resources/1?' + params.toString());
   });
 
   it('builds subject URLs after subject names are resolved', async () => {
