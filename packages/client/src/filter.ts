@@ -31,18 +31,18 @@ export function makeResourcesFilter(filter: Omit<ResolvedFilterOptions, 'duplica
     conds.push((r) => {
       const title = normalizeTitle(r.title).toLowerCase();
       return (
-        (include
-          ?.map((i) => normalizeTitle(i).toLocaleLowerCase())
-          .some((i) => title.indexOf(i.toLocaleLowerCase()) !== -1) ??
-          true) &&
-        (keywords
-          ?.map((i) => normalizeTitle(i).toLocaleLowerCase())
-          .every((i) => title.indexOf(i) !== -1) ??
-          true) &&
-        (exclude
-          ?.map((i) => normalizeTitle(i).toLocaleLowerCase())
-          .every((i) => title.indexOf(i) === -1) ??
-          true)
+        (!include?.length ||
+          include
+            .map((i) => normalizeTitle(i).toLocaleLowerCase())
+            .some((i) => title.indexOf(i.toLocaleLowerCase()) !== -1)) &&
+        (!keywords?.length ||
+          keywords
+            .map((i) => normalizeTitle(i).toLocaleLowerCase())
+            .every((i) => title.indexOf(i) !== -1)) &&
+        (!exclude?.length ||
+          exclude
+            .map((i) => normalizeTitle(i).toLocaleLowerCase())
+            .every((i) => title.indexOf(i) === -1))
       );
     });
   }
