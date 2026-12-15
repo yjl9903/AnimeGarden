@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { fetchAPI } from '../src/api/base';
 import { AnimeGardenError } from '../src/error';
 import { fetchResources } from '../src/api/resources';
+import { makeResourcesFilter } from '../src/filter';
+import type { Resource } from '../src/types';
 
 function createResource(id: number) {
   return {
@@ -309,5 +311,20 @@ describe('fetchResources', () => {
     expect(params.get('pageSize')).toBe('1000');
     if (!result.ok) throw new Error('Expected success');
     expect(result.pagination.pageSize).toBe(1000);
+  });
+});
+
+describe('makeResourcesFilter', () => {
+  it('treats an empty include array as unrestricted when paired with keywords or exclude', () => {
+    const resource = {
+      ...createResource(1),
+      title: '[Subs] Show 1080p',
+      createdAt: new Date('2026-05-08T00:00:00.000Z'),
+      fetchedAt: new Date('2026-05-08T00:00:00.000Z')
+    } as unknown as Resource;
+
+    expect(makeResourcesFilter({ include: [], keywords: ['1080p'] })(resource)).toBe(true);
+    expect(makeResourcesFilter({ include: [], exclude: ['720p'] })(resource)).toBe(true);
+    expect(makeResourcesFilter({ include: [], exclude: ['1080p'] })(resource)).toBe(false);
   });
 });

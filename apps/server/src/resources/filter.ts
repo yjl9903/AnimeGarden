@@ -48,9 +48,9 @@ export function buildFilterConds(system: System, filter: DatabaseFilterOptions) 
     conds.push((r) => {
       const title = normalizeTitle(r.title).toLowerCase();
       return (
-        (include?.some((i) => title.indexOf(i) !== -1) ?? true) &&
-        (keywords?.every((i) => title.indexOf(i) !== -1) ?? true) &&
-        (exclude?.every((i) => title.indexOf(i) === -1) ?? true)
+        (!include?.length || include.some((i) => title.indexOf(i) !== -1)) &&
+        (!keywords?.length || keywords.every((i) => title.indexOf(i) !== -1)) &&
+        (!exclude?.length || exclude.every((i) => title.indexOf(i) === -1))
       );
     });
   }
