@@ -1,7 +1,5 @@
 /**
  * Result-count (`limit`) rules shared by the Host tool and the Web panel.
- *
- * Call sites map `limit` to the client's `pageSize` option.
  */
 
 /** Default result count when the bundle config does not override `limit`. */

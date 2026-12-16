@@ -41,8 +41,8 @@ export function useResourceSearch(
   const query = useInfiniteQuery({
     queryKey: ['animegarden', 'resources', filter],
     queryFn: ({ pageParam, signal }) => requestResources(filter, pageParam, signal),
-    initialPageParam: 1,
-    getNextPageParam: (lastPage) => (lastPage.complete ? undefined : lastPage.page + 1)
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined
   });
   const resources = query.data?.pages.flatMap((page) => page.resources) ?? [];
 

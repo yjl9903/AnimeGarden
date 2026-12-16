@@ -6,9 +6,7 @@
  * `FetchResourcesOptions` from `@animegarden/client`; the client owns URL
  * serialization, HTTP access, and response validation.
  *
- * The tool surface has no `page`: it always reads the first result set. The
- * result count is named `limit` and translated to the client's `pageSize`
- * option in `api.ts`.
+ * The tool always reads the first batch of up to `limit` resources.
  */
 
 import type { ProviderType } from '@animegarden/client';
