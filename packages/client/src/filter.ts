@@ -8,7 +8,7 @@ import {
 } from '@animegarden/shared';
 
 /** Filter API results locally. Full-text search requires the server's tokenized index. */
-export function makeResourcesFilter(filter: Omit<ResolvedFilterOptions, 'duplicate'>) {
+export function makeResourcesFilter(filter: ResolvedFilterOptions) {
   const conds: Array<(res: Resource) => boolean> = [];
 
   const {

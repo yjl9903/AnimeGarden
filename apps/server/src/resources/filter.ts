@@ -14,7 +14,6 @@ export function buildFilterConds(system: System, filter: DatabaseFilterOptions) 
   const {
     preset,
     provider,
-    duplicate,
     publishers,
     fansubs,
     types,
@@ -25,8 +24,7 @@ export function buildFilterConds(system: System, filter: DatabaseFilterOptions) 
 
   if (provider) {
     conds.push((r) => r.provider === provider);
-  }
-  if (!duplicate) {
+  } else {
     conds.push((r) => r.duplicatedId === null || r.duplicatedId === undefined);
   }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { fetchCollection, generateCollection, hashCollection } from '../src';
+import { fetchCollection, generateCollection, hashCollection, parseCollection } from '../src';
 import type { CollectionFilter } from '../src';
 
 function createCollectionResponse(complete: boolean) {
@@ -36,6 +36,56 @@ function createCollectionResponse(complete: boolean) {
 }
 
 describe('collection', () => {
+  it('ignores the old duplicate flag while preserving other collection fields', () => {
+    const filter = { name: 'dmhy', searchParams: 'provider=dmhy', provider: 'dmhy', extra: 1 };
+    const parsed = parseCollection({
+      authorization: 'test',
+      filters: [{ ...filter, duplicate: false }]
+    });
+    expect(parsed?.filters).toEqual([filter]);
+  });
+
+  it('ignores the old flag when hashing and submitting a saved collection', async () => {
+    const filter = { name: 'dmhy', searchParams: 'provider=dmhy', provider: 'dmhy' as const };
+    const legacy = { ...filter, duplicate: false, extra: 1 };
+    const collection = { name: '', authorization: 'test', filters: [legacy] };
+    const parsed = parseCollection(collection)!;
+    const hash = await hashCollection(parsed);
+    expect(await hashCollection(collection)).toBe(hash);
+
+    const result = await generateCollection(collection, {
+      baseURL: 'https://example.com/',
+      fetch: async (_url, init) => {
+        expect(JSON.parse(init?.body as string)).toEqual(parsed);
+        return Response.json({
+          hash,
+          createdAt: '2026-08-24T00:00:00.000Z',
+          timestamp: '2026-08-24T00:00:00.000Z'
+        });
+      }
+    });
+    if (!result.ok) throw result.error;
+    expect(result.filters).toEqual(parsed.filters);
+    expect(legacy.duplicate).toBe(false);
+  });
+
+  it('drops the retired flag from both filters returned by older servers', async () => {
+    const response = createCollectionResponse(true);
+    const item = response.results[0];
+    const result = await fetchCollection('collection-hash', {
+      baseURL: 'https://example.com/',
+      fetch: async () =>
+        Response.json({
+          ...response,
+          filters: [{ ...response.filters[0], duplicate: false }],
+          results: [{ ...item, filter: { ...item.filter, duplicate: true } }]
+        })
+    });
+    if (!result.ok) throw result.error;
+    expect(result.filters[0]).toEqual(response.filters[0]);
+    expect(result.results[0].filter).not.toHaveProperty('duplicate');
+  });
+
   it('should hash collection', async () => {
     expect(
       await hashCollection({

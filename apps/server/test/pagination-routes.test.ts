@@ -62,6 +62,40 @@ afterEach(() => {
 
 describe('API pagination response contract', () => {
   it.each([
+    { path: '/resources?duplicate=true', provider: undefined },
+    { path: '/resources?provider=invalid', provider: undefined },
+    { path: '/resources?provider=dmhy&duplicate=false', provider: 'dmhy' },
+    { path: '/resources/dmhy/2', provider: 'dmhy' },
+    { path: '/resources/dmhy?provider=mikan', provider: 'dmhy' },
+    { path: '/resources?provider=dmhy', body: { provider: 'invalid' }, provider: 'dmhy' },
+    {
+      path: '/resources?provider=dmhy',
+      body: { provider: 'mikan', duplicate: false },
+      provider: 'mikan'
+    },
+    { path: '/resources/dmhy', body: { provider: 'mikan' }, provider: 'dmhy' }
+  ])('resolves the final provider for $path', async ({ path, body, provider }) => {
+    const { app, query } = createPaginationApp();
+    const response = await app.request(
+      path,
+      body
+        ? {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+          }
+        : undefined
+    );
+    expect(response.status).toBe(200);
+    const [filter] = vi.mocked(query.findFromTask).mock.calls[0];
+    expect(filter.provider).toBe(provider);
+    expect(filter).not.toHaveProperty('duplicate');
+    expect(((await response.json()) as ResourceQueryResult).filter).toEqual(
+      provider ? { provider } : {}
+    );
+  });
+
+  it.each([
     '/resources',
     '/resources/',
     '/resources/2',

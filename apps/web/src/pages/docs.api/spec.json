@@ -232,9 +232,6 @@
             "$ref": "#/components/parameters/BeforeParam"
           },
           {
-            "$ref": "#/components/parameters/DuplicateParam"
-          },
-          {
             "$ref": "#/components/parameters/TrackerParam"
           },
           {
@@ -360,7 +357,7 @@
             "name": "provider",
             "in": "path",
             "required": true,
-            "description": "资源来源。",
+            "description": "只查询路径指定的平台，忽略查询参数中的 provider。",
             "schema": {
               "type": "string",
               "enum": ["dmhy", "mikan", "moe", "ani"]
@@ -401,9 +398,6 @@
           },
           {
             "$ref": "#/components/parameters/BeforeParam"
-          },
-          {
-            "$ref": "#/components/parameters/DuplicateParam"
           },
           {
             "$ref": "#/components/parameters/TrackerParam"
@@ -463,7 +457,7 @@
             "name": "provider",
             "in": "path",
             "required": true,
-            "description": "资源来源。",
+            "description": "只查询路径指定的平台，忽略正文和查询参数中的 provider。",
             "schema": {
               "type": "string",
               "enum": ["dmhy", "mikan", "moe", "ani"]
@@ -774,7 +768,7 @@
                         "required": ["resources", "pagination"],
                         "description": "complete 为 false 时，将对应 filters[i] 的结构化筛选字段作为 POST /resources 正文，设置 page=2、pageSize=1000 继续查询。"
                       },
-                      "description": "与 filters 按顺序对应，每项查询第 1 页、最多 1000 条；不跨项去重。"
+                      "description": "与 filters 按顺序一一对应，每项独立返回第 1 页的结果，最多 1000 条。"
                     },
                     "updatedAt": {
                       "type": "string",
@@ -890,9 +884,6 @@
             "$ref": "#/components/parameters/ProviderParam"
           },
           {
-            "$ref": "#/components/parameters/DuplicateParam"
-          },
-          {
             "$ref": "#/components/parameters/PresetParam"
           }
         ],
@@ -955,7 +946,7 @@
         ],
         "responses": {
           "200": {
-            "description": "按筛选项顺序合并各项第 1 页，每项最多 1000 条；不跨项去重或全局排序。",
+            "description": "按筛选项顺序拼接各项第 1 页的结果，每项最多 1000 条。同一资源匹配多项时会分别列出，不做全局排序。",
             "content": {
               "application/xml": {
                 "schema": {
@@ -1469,7 +1460,7 @@
       "ProviderParam": {
         "name": "provider",
         "in": "query",
-        "description": "资源来源标识；省略时查询所有来源。",
+        "description": "指定平台时只查询该平台的资源，省略时返回所有平台的聚合结果。",
         "schema": {
           "type": "string",
           "enum": ["dmhy", "mikan", "moe", "ani"]
@@ -1601,14 +1592,6 @@
           "format": "date-time"
         },
         "example": "2026-10-31T23:59:59+08:00"
-      },
-      "DuplicateParam": {
-        "name": "duplicate",
-        "in": "query",
-        "description": "是否包含重复资源。仅在查询条件中指定有效 provider 时生效，省略时包含重复资源；仅指定路径中的 provider 不触发此规则。小写 false、off、no、0 和空字符串解析为 false，其他字符串解析为 true。",
-        "schema": {
-          "type": "string"
-        }
       },
       "TrackerParam": {
         "name": "tracker",
@@ -1910,10 +1893,7 @@
           "provider": {
             "type": "string",
             "enum": ["dmhy", "mikan", "moe", "ani"],
-            "description": "资源来源标识。"
-          },
-          "duplicate": {
-            "type": "boolean"
+            "description": "本次查询的平台。省略时表示返回所有平台的聚合结果。"
           },
           "types": {
             "type": "array",
@@ -2022,11 +2002,7 @@
           "provider": {
             "type": "string",
             "enum": ["dmhy", "mikan", "moe", "ani"],
-            "description": "资源来源标识。"
-          },
-          "duplicate": {
-            "type": "boolean",
-            "description": "是否包含重复资源。仅在查询条件中指定有效 provider 时生效，省略时包含重复资源。正文指定 provider 时，URL duplicate 优先；仅 URL 指定 provider 时，正文 duplicate 优先。"
+            "description": "指定平台时只查询该平台的资源，未指定时返回所有平台的聚合结果。依次采用路径、正文、URL 查询参数中第一个有效的 provider。"
           },
           "after": {
             "type": "string",
@@ -2143,7 +2119,7 @@
             "enum": ["bangumi"]
           }
         },
-        "description": "不同筛选条件取交集，fansubs 与 publishers 取并集。混用 URL 与正文时，有效、非空筛选优先使用正文；分页和 duplicate 的优先级见字段说明。"
+        "description": "不同筛选条件取交集，fansubs 与 publishers 取并集。混用 URL 与正文时，有效、非空筛选优先使用正文；分页的优先级见字段说明。"
       },
       "ResourcesResponse": {
         "type": "object",
@@ -2288,10 +2264,7 @@
           "provider": {
             "type": "string",
             "enum": ["dmhy", "mikan", "moe", "ani"],
-            "description": "资源来源标识。"
-          },
-          "duplicate": {
-            "type": "boolean"
+            "description": "指定平台时只查询该平台的资源，省略时返回所有平台的聚合结果。"
           },
           "types": {
             "type": "array",
@@ -2380,10 +2353,6 @@
           "isDeleted": {
             "type": ["boolean", "null"],
             "description": "资源是否被标记删除；null 表示未确定。详情接口可能返回已删除资源。"
-          },
-          "duplicatedId": {
-            "type": ["integer", "null"],
-            "description": "重复资源所指向的站内资源 ID。"
           }
         },
         "required": ["status", "resource", "isDeleted"]

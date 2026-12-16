@@ -89,6 +89,12 @@ export class CollectionsModule extends Module<System['modules']> {
 
       if (resp && resp.length === 1) {
         const collection = resp[0];
+
+        // Old collection URLs stay valid, even if their stored filters predate provider-based deduplication.
+        for (const filter of collection.filters) {
+          if ('duplicate' in filter) delete filter.duplicate;
+        }
+
         const filters = collection.filters.map((item) => {
           const copy = {
             ...item

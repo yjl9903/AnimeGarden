@@ -13,6 +13,13 @@ describe('openapi discovery', () => {
     expect(Object.keys(spec.paths).some((path) => path.startsWith('/admin/'))).toBe(false);
     expect(Object.keys(spec.paths).some((path) => path.startsWith('/sitemaps/'))).toBe(false);
     expect(spec.components.securitySchemes).toBeUndefined();
+    expect(spec.components.parameters).not.toHaveProperty('DuplicateParam');
+    for (const name of ['ResourcesRequest', 'FilterOptions', 'CollectionFilter']) {
+      expect(spec.components.schemas[name].properties).not.toHaveProperty('duplicate');
+    }
+    expect(spec.components.schemas.ResourceDetailResponse.properties).not.toHaveProperty(
+      'duplicatedId'
+    );
     expect(spec.tags.map((tag: any) => tag.name)).not.toContain('Admin');
     expect(spec.tags.map((tag: any) => tag.name)).not.toContain('Sitemap');
     expect(spec.paths['/detail/{provider}/{id}'].get.responses['404']).toBeDefined();

@@ -140,6 +140,7 @@ Common filters (combined with AND):
 
 | Field | Matching rule |
 | --- | --- |
+| `provider` | Query a single provider. Omit this field to get aggregated results from all providers. |
 | `subjects` | Match any of the specified Bangumi subject IDs. |
 | `fansubs` / `publishers` | Filter by fansub or publisher names, respectively. Match any name; when both are set, either condition suffices. |
 | `search` | Search titles by anime name or keywords. Overrides `include`. |
@@ -153,7 +154,7 @@ A successful `fetchResources()` result contains these fields:
 | Field | Meaning |
 | --- | --- |
 | `ok` | `true` if the request succeeded. |
-| `resources` | Matching resources, deduplicated and sorted from newest to oldest. |
+| `resources` | Matching resources sorted from newest to oldest. |
 | `pagination` | The last fetched page number `page` and page size `pageSize`; `complete: true` means there is no next page. |
 | `filter` | The filters actually used by the server after parsing. |
 | `timestamp` | The first successful response time. |

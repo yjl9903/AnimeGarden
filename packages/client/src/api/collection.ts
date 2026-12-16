@@ -23,10 +23,17 @@ export async function generateCollection(
   collection: Collection<true>,
   options: FetchOptions = {}
 ): Promise<ClientResult<GeneratedCollectionData>> {
+  // Older local collections may still carry the retired flag. Leave caller state intact.
+  const filters = collection.filters.map((filter) => {
+    if (!('duplicate' in filter)) return filter;
+    const { duplicate: _legacy, ...rest } = filter;
+    return rest;
+  });
+
   const body = JSON.stringify({
     ...collection,
     // Query results are client state, including the legacy completion flag stored by older clients.
-    filters: collection.filters.map((f) => ({
+    filters: filters.map((f) => ({
       ...f,
       resources: undefined,
       pagination: undefined,
@@ -58,6 +65,7 @@ export async function generateCollection(
     return {
       ok: true,
       ...collection,
+      filters,
       hash: resp.hash,
       createdAt: resp.createdAt,
       timestamp: resp.timestamp

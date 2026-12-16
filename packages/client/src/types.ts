@@ -261,16 +261,9 @@ export type PresetOptions = {
 
 export type FilterOptions = {
   /**
-   * Only filter resources in the specific provider
+   * Query a single provider. Omit this field to get aggregated results from all providers.
    */
   provider?: string;
-
-  /**
-   * Whether to include duplicated resources when a valid provider is specified.
-   *
-   * @default true
-   */
-  duplicate?: boolean;
 
   /**
    * Resources uploaded after the specified date
@@ -387,8 +380,6 @@ export type ResolvedFilterOptions = {
   preset?: PresetType;
 
   provider?: ProviderType;
-
-  duplicate?: boolean;
 
   types?: string[];
 

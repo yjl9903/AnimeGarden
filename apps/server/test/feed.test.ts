@@ -306,7 +306,7 @@ describe('canonical resources feed cache', () => {
     const { app, query } = setup();
     const urls = [
       '/feed.xml?provider=dmhy',
-      '/feed.xml?provider=dmhy&duplicate=false',
+      '/feed.xml?provider=mikan',
       '/feed.xml?provider=dmhy&tracker=false',
       '/feed.xml?provider=dmhy&page=2',
       '/feed.xml?provider=dmhy&pageSize=10'
@@ -315,7 +315,7 @@ describe('canonical resources feed cache', () => {
     expect(new Set(responses.map((response) => response.headers.get('etag'))).size).toBe(5);
     expect(query.find).toHaveBeenCalledTimes(5);
     expect(query.find).toHaveBeenCalledWith(
-      { provider: 'dmhy', duplicate: false },
+      { provider: 'dmhy' },
       { page: 1, pageSize: 100 }
     );
     await app.request('/feed.xml?provider=dmhy&duplicate=true');

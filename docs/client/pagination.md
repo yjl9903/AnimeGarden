@@ -19,6 +19,9 @@ interface PaginationResult {
 `/resources/:provider/:page`。provider 路径始终限定资源来源，例如
 `/resources/dmhy?page=2` 查询動漫花園的第 2 页资源。
 
+全站查询仅返回去重后的资源。指定单一有效来源时，返回该来源的全部匹配资源，包括重复资源。
+依次采用路径、请求正文、URL 查询参数中第一个有效的 `provider`。旧参数 `duplicate` 已移除，传入时忽略。
+
 路径页码必须由十进制数字组成且大于等于 `1`；有效路径页码优先于 query 和 JSON 请求体中的
 `page`。路径缺失或非法（例如 `2abc`、`2.5`、`0`）时，沿用 query、请求体、默认第 `1` 页的
 解析顺序。例如 `/resources/2?page=7` 返回第 2 页，`/resources/2abc?page=7` 返回第 7 页。
@@ -68,6 +71,8 @@ type CollectionResourcePage = {
 
 客户端 `CollectionFilter` 的查询结果态也使用 `resources` 和 `pagination`。
 这两个字段属于查询结果元数据，提交收藏夹以及计算收藏夹哈希时均会排除，不属于保存的筛选条件。
+旧收藏夹的结构化筛选字段 `duplicate` 同样不参与提交和哈希计算。已有链接仍按原哈希读取，
+服务端和 SDK 读取旧数据时都会移除该字段，保留原始 `searchParams` 和其他扩展字段。
 
 ## 破坏性变更迁移
 

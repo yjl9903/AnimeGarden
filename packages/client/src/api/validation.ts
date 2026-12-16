@@ -42,9 +42,11 @@ export function isPaginationPayload(value: unknown): value is PaginationResult {
 export function normalizeResolvedFilterPayload(value: unknown): value is ResolvedFilterOptions {
   if (!isRecord(value)) return false;
 
+  // Cached responses from older servers may still include this flag.
+  delete value.duplicate;
+
   if (!isOptionalType(value.preset, 'string')) return false;
   if (!isOptionalType(value.provider, 'string')) return false;
-  if (!isOptionalType(value.duplicate, 'boolean')) return false;
   if (!isOptionalArray(value.types, 'string')) return false;
   if (!isOptionalArray(value.fansubs, 'string')) return false;
   if (!isOptionalArray(value.publishers, 'string')) return false;

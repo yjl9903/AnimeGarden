@@ -88,11 +88,10 @@ describe('parse url', () => {
     `);
   });
 
-  it('should infer duplicate', () => {
+  it('uses the first provider parameter', () => {
     expect(parseURLSearch(new URLSearchParams(`provider=dmhy`))).toMatchInlineSnapshot(`
       {
         "filter": {
-          "duplicate": true,
           "provider": "dmhy",
         },
         "pagination": {
@@ -106,7 +105,6 @@ describe('parse url', () => {
       .toMatchInlineSnapshot(`
         {
           "filter": {
-            "duplicate": true,
             "provider": "dmhy",
           },
           "pagination": {
@@ -192,60 +190,13 @@ describe('parse url', () => {
   });
 });
 
-describe('duplicate filter', () => {
-  it.each([
-    ['', false],
-    ['false', false],
-    ['0', false],
-    ['off', false],
-    ['no', false],
-    ['true', true],
-    ['1', true],
-    ['on', true],
-    ['yes', true],
-    ['FALSE', true],
-    ['other', true]
-  ])('parses duplicate=%s as %s in URL and body', (value, expected) => {
-    const params = new URLSearchParams({ provider: 'dmhy', duplicate: value });
-    expect(parseURLSearch(params).filter.duplicate).toBe(expected);
-    // HTTP JSON bodies may contain strings even though the SDK accepts booleans.
-    const body = JSON.parse(JSON.stringify({ provider: 'dmhy', duplicate: value }));
-    expect(parseURLSearch(undefined, body).filter.duplicate).toBe(expected);
-  });
-
-  it.each([true, false])('preserves boolean %s through serialization', (duplicate) => {
-    const options = { provider: 'dmhy', duplicate };
-    expect(parseURLSearch(undefined, options).filter).toEqual(options);
-    const params = stringifyURLSearch(options);
-    expect(params.get('duplicate')).toBe(duplicate ? null : 'false');
-    expect(parseURLSearch(params).filter).toEqual(options);
-  });
-
-  it('omits an unspecified duplicate and keeps the provider default', () => {
-    const params = stringifyURLSearch({ provider: 'dmhy' });
-    expect(params.has('duplicate')).toBe(false);
-    expect(parseURLSearch(params).filter.duplicate).toBe(true);
-    expect(parseURLSearch(undefined, { provider: 'dmhy' }).filter.duplicate).toBe(true);
-  });
-
-  it.each(['', 'provider=invalid&'])('requires a valid provider: %s', (prefix) => {
-    expect(
-      parseURLSearch(new URLSearchParams(`${prefix}duplicate=false`)).filter
-    ).not.toHaveProperty('duplicate');
-  });
-
-  it('preserves URL and body precedence for explicit false', () => {
-    expect(
-      parseURLSearch(new URLSearchParams('duplicate=false'), {
-        provider: 'dmhy',
-        duplicate: true
-      }).filter.duplicate
-    ).toBe(false);
-    expect(
-      parseURLSearch(new URLSearchParams('provider=dmhy&duplicate=true'), {
-        duplicate: false
-      }).filter.duplicate
-    ).toBe(false);
+describe('legacy duplicate parameter', () => {
+  it.each([true, false])('ignores duplicate=%s in URLs and JSON bodies', (duplicate) => {
+    const legacy = { provider: 'dmhy', duplicate };
+    const params = new URLSearchParams({ provider: 'dmhy', duplicate: String(duplicate) });
+    expect(parseURLSearch(params).filter).toEqual({ provider: 'dmhy' });
+    expect(parseURLSearch(undefined, legacy).filter).toEqual({ provider: 'dmhy' });
+    expect(stringifyURLSearch(legacy).toString()).toBe('provider=dmhy');
   });
 });
 
@@ -310,17 +261,16 @@ describe('canonical query round trips', () => {
     }
   );
 
-  it('omits URL defaults while preserving parsed defaults, explicit false and other pages', () => {
+  it('omits URL defaults while preserving parsed defaults and other pages', () => {
     const defaults = parseURLSearch(new URLSearchParams('provider=dmhy'));
-    expect(defaults.filter.duplicate).toBe(true);
     expect(stringifyURLSearch({ ...defaults.pagination, ...defaults.filter }).toString()).toBe(
       'provider=dmhy'
     );
-    const custom = { provider: 'dmhy', duplicate: false, page: 2, pageSize: 10 };
+    const custom = { provider: 'dmhy', page: 2, pageSize: 10 };
     const params = stringifyURLSearch(custom);
-    expect(params.toString()).toBe('duplicate=false&page=2&pageSize=10&provider=dmhy');
+    expect(params.toString()).toBe('page=2&pageSize=10&provider=dmhy');
     expect(parseURLSearch(params)).toEqual({
-      filter: { provider: 'dmhy', duplicate: false },
+      filter: { provider: 'dmhy' },
       pagination: { page: 2, pageSize: 10 }
     });
   });

@@ -308,6 +308,50 @@ describe('query cache garbage collection', () => {
 });
 
 describe('resource filters', () => {
+  it.each([undefined, 'dmhy'])(
+    'restricts only cross-provider SQL to roots (%s)',
+    async (provider) => {
+      const { manager } = createManager();
+      const execute = vi.fn(async (_sql: string) => ({ rows: [] }));
+      manager.system.database = drizzle(execute);
+      await manager.findFromDatabase({ provider, include: ['show'] }, 0, 10);
+      const [sql] = execute.mock.calls[0];
+      expect(sql.includes('"duplicated_id" is null')).toBe(!provider);
+      expect(sql.includes('"provider_name" =')).toBe(!!provider);
+    }
+  );
+
+  it('paginates provider results including duplicates without using the root-only Task', async () => {
+    const { manager, findFromRedis } = createManager();
+    const row = { ...createResource(2), duplicatedId: 1 };
+    const filter = { provider: 'dmhy', types: ['动画'] };
+    const database = vi
+      .spyOn(manager, 'findFromDatabase')
+      .mockResolvedValue([row, createResource(3)]);
+    const result = await manager.findFromTask(filter, 2, 1);
+    expect(result).toEqual({ resources: [row], hasMore: true });
+    expect(database).toHaveBeenCalledWith(filter, 1, 2, { allowSlowQueryFallback: true });
+    expect(findFromRedis).not.toHaveBeenCalled();
+    expect(manager.downgrade.size).toBe(0);
+
+    const task = new Task(manager, 'global', {});
+    task.resources = [row, createResource(3)];
+    expect((await task.fetch({}, 1, 10)).resources).toEqual([createResource(3)]);
+  });
+
+  it('keeps provider Redis results independent from shared Task rows', async () => {
+    const { manager } = createManager();
+    const [root] = manager.hydrateResources([createResource(1)]);
+    const duplicate = { ...root, duplicatedId: 2, title: 'updated' };
+    manager.system.publisherRedis = {
+      status: 'ready',
+      get: vi.fn().mockResolvedValue(JSON.stringify([duplicate]))
+    };
+    const result = await manager.findFromTask({ provider: 'dmhy' }, 1, 10);
+    expect(result.resources).toEqual([duplicate]);
+    expect(root.duplicatedId).toBeNull();
+  });
+
   it('uses literal title fragments for SQL and Task filtering', async () => {
     const { manager } = createManager();
     const execute = vi.fn(async (_sql: string, _params: unknown[]) => ({ rows: [] }));

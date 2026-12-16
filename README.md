@@ -140,6 +140,7 @@ console.log(botan.resources);
 
 | 字段 | 筛选逻辑 |
 | --- | --- |
+| `provider` | 指定平台时只查询该平台的资源，省略时返回所有平台的聚合结果. |
 | `subjects` | 按 Bangumi 条目 ID 筛选，多个 ID 匹配任意一个. |
 | `fansubs` / `publishers` | 分别按字幕组或发布者名称筛选，匹配任意一个；同时设置时满足任一条件即可. |
 | `search` | 按番剧名或关键词搜索标题；设置后忽略 `include`. |
@@ -153,7 +154,7 @@ console.log(botan.resources);
 | 字段 | 含义 |
 | --- | --- |
 | `ok` | `true` 表示请求成功. |
-| `resources` | 匹配的资源数组，去重后按发布时间从新到旧排序. |
+| `resources` | 匹配的资源数组，按发布时间从新到旧排序. |
 | `pagination` | 最后取得的页码 `page`、每页条数 `pageSize`；`complete: true` 表示没有下一页. |
 | `filter` | 服务端解析后实际使用的筛选条件. |
 | `timestamp` | 首次成功响应的时间. |

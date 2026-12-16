@@ -243,7 +243,8 @@ export class QueryManager {
   public async findFromTask(dbOptions: DatabaseFilterOptions, page: number, pageSize: number) {
     const fullKey = `${hash(dbOptions)}:${page}:${pageSize}`;
 
-    if (!this.downgrade.has(fullKey)) {
+    // Task prefetch and live updates only contain roots. Provider queries need every row.
+    if (!dbOptions.provider && !this.downgrade.has(fullKey)) {
       const { search, include, keywords, fansubs, publishers, types, subjects } = dbOptions;
 
       let task: Task;
@@ -310,7 +311,8 @@ export class QueryManager {
     }
 
     // 回退到直接查数据库
-    this.downgrade.add(fullKey);
+    if (!dbOptions.provider) this.downgrade.add(fullKey);
+
     const resp = await this.findFromAccurateQuery(dbOptions, (page - 1) * pageSize, pageSize + 1);
 
     return {
@@ -390,7 +392,6 @@ export class QueryManager {
     return {
       preset: filter.preset,
       provider: filter.provider,
-      duplicate: filter.duplicate,
       publishers: filter.publishers
         ?.map((p) => users.getByName(p)?.id)
         .filter((p) => p !== undefined),
@@ -498,7 +499,7 @@ export class QueryManager {
       if (cached) {
         this.logger.info(`Redis cache hit ${key}`);
         const parsed = JSON.parse(cached) as RedisQueryResource[];
-        return this.hydrateResources(parsed);
+        return this.hydrateResources(parsed, !filter.provider);
       }
     });
   }
@@ -526,7 +527,10 @@ export class QueryManager {
     return `animegarden:resources:query:${hash(filter)}:${timestamp}:${offset}:${limit}`;
   }
 
-  private hydrateResources(resp: Array<DatabaseResource | RedisQueryResource>) {
+  private hydrateResources(
+    resp: Array<DatabaseResource | RedisQueryResource>,
+    shareWithTasks = true
+  ) {
     const normalized = resp.map((resource) => ({
       ...resource,
       createdAt: new Date(resource.createdAt),
@@ -539,6 +543,8 @@ export class QueryManager {
       resource.tracker = TrackerPool.get(resource.tracker);
     }
 
+    // Provider-only rows have no Task to refresh or release their shared objects.
+    if (!shareWithTasks) return normalized;
     const cacheResources = this.resources;
 
     return normalized.map((resource) => {
@@ -579,7 +585,6 @@ export class QueryManager {
     const {
       preset,
       provider,
-      duplicate,
       fansubs,
       publishers,
       types,
@@ -596,9 +601,8 @@ export class QueryManager {
 
     if (provider) {
       conds.push(eq(resources.provider, provider));
-    }
-
-    if (!duplicate) {
+    } else {
+      // Only cross-provider searches are restricted to duplicate roots.
       conds.push(isNull(resources.duplicatedId));
     }
 
@@ -698,7 +702,8 @@ export class QueryManager {
     }
 
     try {
-      return await this.executeResourcesQuery(database, conds, offset, limit, payload, lane);
+      const rows = await this.executeResourcesQuery(database, conds, offset, limit, payload, lane);
+      return this.hydrateResources(rows, !provider);
     } catch (error) {
       if (
         options.allowSlowQueryFallback &&
@@ -710,7 +715,8 @@ export class QueryManager {
         this.logger.warn(
           `Resources query timed out on default database lane, retrying with extended timeout: ${payload} (offset: ${offset}, limit: ${limit})`
         );
-        return await this.findFromSlowDatabase(conds, offset, limit, payload);
+        const rows = await this.findFromSlowDatabase(conds, offset, limit, payload);
+        return this.hydrateResources(rows, !provider);
       }
 
       throw error;
@@ -743,14 +749,13 @@ export class QueryManager {
       { count: 5 }
     );
 
-    const internedResp = this.hydrateResources(resp);
     const end = performance.now();
 
     this.logger.info(
-      `Finish selecting ${internedResp.length} resources in ${Math.floor(end - now)} ms from ${lane}: ${payload} (offset: ${offset}, limit: ${limit})`
+      `Finish selecting ${resp.length} resources in ${Math.floor(end - now)} ms from ${lane}: ${payload} (offset: ${offset}, limit: ${limit})`
     );
 
-    return internedResp;
+    return resp;
   }
 
   private async findFromSlowDatabase(

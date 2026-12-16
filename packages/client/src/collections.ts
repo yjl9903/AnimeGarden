@@ -18,7 +18,6 @@ const CollectionSchema = z.object({
           // filters
           preset: z.enum(SupportPresets).optional(),
           provider: z.enum(SupportProviders).optional(),
-          duplicate: z.boolean().optional(),
           types: z.array(z.string()).optional(),
           after: z.coerce.date().optional(),
           before: z.coerce.date().optional(),
@@ -31,6 +30,8 @@ const CollectionSchema = z.object({
           exclude: z.array(z.string()).optional()
         })
         .passthrough()
+        // Keep extension fields, but ignore the retired flag before hashing and storing the filter.
+        .transform(({ duplicate: _legacy, ...filter }) => filter)
     )
     .min(1)
     .max(50)
@@ -50,6 +51,8 @@ export async function hashCollection(collection: Collection<true>) {
   sorted.sort((lhs, rhs) => lhs.searchParams.localeCompare(rhs.searchParams));
   const filters = sorted.map((f) => {
     const r = { ...f };
+    // Locally persisted collections can bypass parseCollection.
+    if ('duplicate' in r) delete r.duplicate;
     // @ts-ignore
     delete r.name;
     // @ts-ignore
