@@ -69,8 +69,8 @@ Host 与 Client 共用逻辑放在 `src/shared/`，由 unbuild 分别内联进�
 
 参数覆盖公开 API 的筛选字段：`search`、`include`、`keywords`、`exclude`、`fansubs`、`publishers`、`types`、`subjects`、`provider`、`preset`、`after`、`before`，另加结果条数 `limit`。
 
-- `limit` 是工具侧的分页抽象（1–100，默认 30），内部映射为 client 的 `pageSize`；工具不暴露 `page`，始终读取第一页。
-- 输出结构为 `{ filter, pagination, timestamp, resources }`：`filter` 是服务端实际应用的筛选组，`pagination` 为 `page/pageSize/complete`，`timestamp` 是响应时间（ISO）。
+- `limit` 是每批的结果条数（1–100，默认 30）。Host 仅请求首批，不向模型暴露游标。
+- 输出结构为 `{ filter, pagination, timestamp, resources }`：`filter` 是服务端实际应用的筛选组，为兼容已有调用，`pagination` 保留 `page/pageSize/complete`，其中 `page` 固定为 1，`pageSize` 取响应的 `limit`，`timestamp` 是响应时间（ISO）。
 - `resources` 每项包含 `provider`、`providerId`、`title`、`href`、`detailUrl`、`type`、`magnet`、`keepshareUrl`、`size`、`sizeText`、`fansub`、`publisher`、`createdAt`；`detailUrl` 与 `keepshareUrl` 是生成的链接字段。
 - 配置由 `src/host/shared/options.ts` 解析：只读 Loader 行 `config.baseURL`，去掉尾部 `/`，缺省回退到 `DefaultBaseURL`。
 
@@ -105,7 +105,7 @@ Markdown 渲染直接列出原始字段与生成链接（标题、来源 `provid
 - 工具栏下拉、字幕组标签、周历/悬停列表的动画通过共享解析器的 `setSearchFilters(text, filters)` 设置对应条件。对象中未提供的字段保持不变，提供的字段整体覆盖，空数组清除；同时处理英文别名、全角冒号和带引号的值，并保留其他条件。
 - 编辑搜索框时，提交前保留现有查询；提交后仅当动画 token 改变或移除时清除周历绑定的 subject id，追加其他条件仍保留绑定。
 - 输入后 350ms 防抖自动搜索，回车立即搜索；中文输入法组合期间不触发。历史导航和工具栏动作已提交的文本不会再次触发防抖提交。
-- 列表按发布时间从新到旧排列；底部 sentinel 通过 `IntersectionObserver` 自动加载下一页（`rootMargin: 300px`，两批之间至少间隔 1 秒）。请求进行中或列表隐藏时暂停观察，分页失败后由用户重试；加载与错误状态复用同一套 `LoadingStatus` / 重试行。
+- 列表按发布时间从新到旧排列；底部 sentinel 通过 `IntersectionObserver` 按响应的 `nextCursor` 加载下一批（`rootMargin: 300px`，两批之间至少间隔 1 秒）。请求进行中或列表隐藏时暂停观察，分页失败后由用户重试；加载与错误状态复用同一套 `LoadingStatus` / 重试行。
 
 ### 周历
 
