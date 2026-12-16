@@ -22,7 +22,7 @@ export interface ToolResource {
   createdAt: string;
 }
 
-/** Pagination metadata mirrored from the public API response. */
+/** Stable first-page metadata exposed by the tool. */
 export interface ToolPagination {
   page: number;
   pageSize: number;
@@ -77,7 +77,7 @@ export interface SearchFilters {
 
 /** One search request mapped from the tool arguments. */
 export interface FetchRequest {
-  /** Result count requested by the tool (`limit`), sent as the client's `pageSize`. */
+  /** Result count requested by the tool. */
   limit: number;
   filters: SearchFilters;
 }

@@ -50,8 +50,7 @@ export interface ResourceRow {
 /** One page of mapped resources. */
 export interface ResourcePage {
   resources: ResourceRow[];
-  page: number;
-  complete: boolean;
+  nextCursor: string | null;
 }
 
 /** Omit an empty filter group so the request only carries active filters. */
@@ -161,18 +160,18 @@ export function mapResource(resource: Resource): ResourceRow {
  * `fetchResources` validates the response, maps dates to `Date`, and accepts an
  * `AbortSignal` through its FetchOptions, so React Query can cancel stale pages.
  * @param filter - the parsed search syntax plus the selected type chips.
- * @param page - the requested page number (1-based).
+ * @param cursor - continuation token, omitted for the first batch.
  * @param signal - aborts the request when React Query cancels the fetch.
  * @returns the mapped resources plus the server pagination state.
  */
 export async function requestResources(
   filter: ResourceFilter,
-  page: number,
+  cursor: string | undefined,
   signal?: AbortSignal
 ): Promise<ResourcePage> {
   const options: FetchResourcesOptions = {
-    page,
-    pageSize: DEFAULT_LIMIT,
+    cursor,
+    limit: DEFAULT_LIMIT,
     signal,
     search: filter.search,
     include: filter.include,
@@ -196,7 +195,6 @@ export async function requestResources(
 
   return {
     resources: result.resources.map(mapResource),
-    page: result.pagination.page,
-    complete: result.pagination.complete
+    nextCursor: result.pagination.nextCursor
   };
 }

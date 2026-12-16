@@ -12,7 +12,7 @@ it.each([true, false])(
     const upstream = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json({
         resources: [],
-        pagination: { page: 2, pageSize: 30, complete: true },
+        pagination: { anchor: 1782864000000, limit: 12, nextCursor: null, complete: true },
         filter: {},
         timestamp: '2026-01-02T03:04:05Z'
       })
@@ -20,7 +20,7 @@ it.each([true, false])(
     vi.stubGlobal('fetch', upstream);
     const result = await fetchResources({
       ...(internal ? getFetchOptions() : { timeout: 30_000 }),
-      page: 2,
+      limit: 12,
       tracker: true,
       headers: { 'x-test': 'preserved' }
     });
@@ -30,7 +30,7 @@ it.each([true, false])(
     const url = new URL(String(input));
     expect(url.searchParams.get('internal')).toBe(internal ? 'true' : null);
     expect(url.searchParams.get('tracker')).toBe('true');
-    expect(url.searchParams.get('page')).toBe('2');
+    expect(url.searchParams.get('limit')).toBe('12');
     expect(new Headers(init?.headers).get('x-test')).toBe('preserved');
     expect(init?.signal).toBeInstanceOf(AbortSignal);
   }

@@ -180,8 +180,9 @@ REST API、详情、收藏夹、RSS 和 MCP 对外返回的 `size` 或 `enclosur
 
 - `resources.inserted`
 - `resources.deleted`
-- `duplicated.inserted`
-- `duplicated.duplicated`
+- `resources.updated`
+- `duplicated.attached`
+- `duplicated.detached`
 
 ### 2. `server` 负责订阅
 
@@ -191,12 +192,8 @@ REST API、详情、收藏夹、RSS 和 MCP 对外返回的 `size` 或 `enclosur
 
 ### 3. Resources 查询缓存刷新
 
-`ResourcesModule.refresh(notification)` 会进一步进入 `QueryManager.onNotifications(notification)`，执行：
-
-1. 清空 Redis 查询缓存和精确查询缓存
-2. 根据通知里的 `deleted` / `duplicated` 移除任务缓存中的旧资源
-3. 根据通知里的 `inserted` / `duplicated.inserted` 重新从数据库加载最新 live root 资源
-4. 把这些资源塞回现有 task 缓存
+资源通知触发 providers 模块刷新时间戳，`QueryManager.onNotifications()` 清空本地 Task。
+新查询用最新版本读取精确批次，旧 Redis 缓存按 TTL 过期。详见[查询与缓存](./resources-query.md)。
 
 因此服务间真实的流转关系是：
 
