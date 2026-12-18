@@ -21,7 +21,7 @@
     "@animegarden/shared": "workspace:*",
     "@floating-ui/react": "0.27.20",
     "@formkit/auto-animate": "0.11.0",
-    "@hono/node-server": "2.1.12",
+    "@hono/node-server": "2.1.13",
     "@onekuma/preset.css": "0.1.11",
     "@onekuma/reset": "0.1.11",
     "@radix-ui/react-dialog": "1.3.4",
@@ -48,7 +48,7 @@
     "hono": "5.0.3",
     "idb": "8.0.4",
     "isbot": "5.2.5",
-    "lucide-react": "1.89.0",
+    "lucide-react": "1.94.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "scule": "1.3.0",
@@ -89,7 +89,7 @@
     "unplugin-analytics": "0.0.13",
     "unplugin-icons": "24.0.0",
     "unplugin-info": "1.4.0",
-    "vite": "8.4.2",
+    "vite": "8.4.4",
     "vite-plugin-inline": "0.1.1",
     "vite-plugin-pwa": "2.0.0"
   }
