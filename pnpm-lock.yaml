@@ -262,7 +262,7 @@ importers:
         version: 3.1191.0
       '@hono/mcp':
         specifier: 0.4.0
-        version: 0.4.0(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@3.25.76))(hono-rate-limiter@0.5.4(hono@5.0.3))(hono@5.0.3)(zod@3.25.76)
+        version: 0.4.0(@modelcontextprotocol/sdk@1.32.3(supports-color@10.2.2)(zod@3.25.76))(hono-rate-limiter@0.5.4(hono@5.0.3))(hono@5.0.3)(zod@3.25.76)
       '@hono/node-server':
         specifier: 2.1.13
         version: 2.1.13(hono@5.0.3)
@@ -270,8 +270,8 @@ importers:
         specifier: 0.9.1
         version: 0.9.1(hono@5.0.3)(zod@3.25.76)
       '@modelcontextprotocol/sdk':
-        specifier: 1.32.2
-        version: 1.32.2(supports-color@10.2.2)(zod@3.25.76)
+        specifier: 1.32.3
+        version: 1.32.3(supports-color@10.2.2)(zod@3.25.76)
       '@node-rs/jieba':
         specifier: 2.0.4
         version: 2.0.4
@@ -2392,8 +2392,8 @@ packages:
   '@kwsites/promise-deferred@1.1.1':
     resolution: {integrity: sha512-GaHYm+c0O9MjZRu0ongGBRbinu8gVAMd2UZjji6jVmqKtZluZnptXGWhz1E8j8D2HJ3f/yMxKAUC0b+57wncIw==}
 
-  '@modelcontextprotocol/sdk@1.32.2':
-    resolution: {integrity: sha512-SWsVtH/0vULSQStoZ6xxH2K09Li8fXYTMC64ZeogCdpZ3XSi1eCPOByV1OpuJxuI3OcmHhosDWYyii07tpPsLw==}
+  '@modelcontextprotocol/sdk@1.32.3':
+    resolution: {integrity: sha512-S6tReHTa9RR8WYYnofFPnLG4nqKWAQV6Oso4565HRMaPf0UwwMnfjM1SM+7wwVWhnleXTxuf0C1C6CAqUjE90w==}
     engines: {node: '>=18'}
     peerDependencies:
       '@cfworker/json-schema': ^4.1.1
@@ -8904,9 +8904,9 @@ snapshots:
 
   '@grammyjs/types@5.2.0': {}
 
-  '@hono/mcp@0.4.0(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@3.25.76))(hono-rate-limiter@0.5.4(hono@5.0.3))(hono@5.0.3)(zod@3.25.76)':
+  '@hono/mcp@0.4.0(@modelcontextprotocol/sdk@1.32.3(supports-color@10.2.2)(zod@3.25.76))(hono-rate-limiter@0.5.4(hono@5.0.3))(hono@5.0.3)(zod@3.25.76)':
     dependencies:
-      '@modelcontextprotocol/sdk': 1.32.2(supports-color@10.2.2)(zod@3.25.76)
+      '@modelcontextprotocol/sdk': 1.32.3(supports-color@10.2.2)(zod@3.25.76)
       hono: 5.0.3
       hono-rate-limiter: 0.5.4(hono@5.0.3)
       pkce-challenge: 5.0.1
@@ -9273,7 +9273,7 @@ snapshots:
 
   '@kwsites/promise-deferred@1.1.1': {}
 
-  '@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@3.25.76)':
+  '@modelcontextprotocol/sdk@1.32.3(supports-color@10.2.2)(zod@3.25.76)':
     dependencies:
       '@hono/node-server': 2.1.13(hono@4.13.24)
       ajv: 8.20.0
