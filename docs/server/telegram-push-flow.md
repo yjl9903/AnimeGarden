@@ -9,7 +9,7 @@ Telegram 推送模块负责把新增资源转换成频道消息，并在后续�
 这条链路的目标不是“每条资源都发一条消息”，而是：
 
 1. 只推送明确可解析、可归档到 subject 和 episode 的动画资源。
-2. 对同一发布者、同一条目、同一集数只保留一条 Telegram 消息。
+2. 同一条目同一集内，按发布者和字幕组分别去重。
 3. 后续出现更高优先级资源时复用原消息进行编辑。
 4. 抓取任务不被 Telegram 网络请求阻塞。
 5. Telegram API 调用串行执行，降低限流和乱序风险。
@@ -45,7 +45,7 @@ Telegram 推送模块负责把新增资源转换成频道消息，并在后续�
 - `id`：自增主键。
 - `resource_id`：当前被选择用于推送的资源 id。
 - `publisher_id`：发布者 id，是当前去重键的一部分。
-- `fansub_id`：字幕组 id，可空，仅作为预留和展示辅助，不参与当前去重逻辑。
+- `fansub_id`：字幕组 id，必填，参与消息去重。
 - `subject_id`：Bangumi subject id，是当前去重键的一部分。
 - `episode`：归一化 episode key，是当前去重键的一部分。
 - `telegram_chat_id`：Telegram chat id，发送成功后持久化。
@@ -55,16 +55,11 @@ Telegram 推送模块负责把新增资源转换成频道消息，并在后续�
 - `edited_at`：最近一次编辑成功时间。
 - `updated_at`：状态更新时间。
 
-唯一索引是：
+表中有两组唯一索引：
 
 ```sql
 publisher_id, subject_id, episode
-```
-
-`fansub_id` 不参与唯一索引。这样做是因为当前业务期望按发布者维度归并消息；字幕组信息可能缺失，也可能后续只用于展示名称、标签或其他派生逻辑。需要显示字幕组名称时，使用：
-
-```ts
-resource.fansub?.name ?? resource.publisher.name
+fansub_id, subject_id, episode
 ```
 
 ## 状态机
@@ -219,6 +214,7 @@ cli cron
 3. 必须能找到 `subjectId` 对应的 subject。
 4. 标题必须能被 `anipar` 解析。
 5. 必须能解析出 episode。
+6. 必须同时有发布者和字幕组，才能写入推送记录。
 
 白名单判断使用：
 
@@ -226,7 +222,7 @@ cli cron
 resource.fansub?.name ?? resource.publisher.name
 ```
 
-这使得无 `fansub` 的 ANi 等资源仍可以用 publisher 名称走白名单和解析。
+无 `fansub` 的 ANi 等资源可以用发布者名称通过白名单和解析，但在准备推送记录时会因缺少字幕组而跳过，不写库也不发送消息。
 
 解析失败、subject 缺失、episode 缺失、白名单不通过时，不写 `telegram_messages`。这样可以避免表里堆积不可执行的记录。
 
@@ -256,13 +252,7 @@ episode:12.5
 2. `run()`：查询历史消息并做状态分支。
 3. `push()`：写状态、构造消息并调用发送 / 编辑。
 
-历史消息按：
-
-```text
-publisherId + subjectId + episode
-```
-
-查询。
+查询历史消息时，`subjectId` 和 `episode` 必须相同，`publisherId` 或 `fansubId` 任一相同即匹配。
 
 ### 无历史消息
 
@@ -432,7 +422,8 @@ caption 使用 Telegram HTML parse mode，因此业务文本需要 HTML escape�
 当前测试应重点覆盖：
 
 - episode 归一化：单集、小数集、范围、多集。
-- guard：非动画跳过、字幕组白名单跳过、无 fansub 时使用 publisher 名称。
+- 过滤条件覆盖非动画、白名单外的资源，以及发布者通过白名单但无字幕组时跳过发送的情况。
+- 手动推送指定条目时，按发布时间升序逐条入队，每次都传递调用方的推送选项。
 - 首次发送：无历史记录时创建 `Pending`，进入 Telegram 队列后变 `Sending`，成功后变 `Sent`。
 - 失败：Telegram API 抛错后变 `Failed`。
 - 海报回退：large 成功则不降级，400 拒绝请求后回退 medium；回退成功写 `Sent`，两次均失败写 `Failed`；无关错误不回退，large/medium 均遵循 429 等待重试。

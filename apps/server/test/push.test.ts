@@ -188,10 +188,7 @@ function createResourceLookupDatabase(rows: Array<{ id: number }>) {
       from: () => ({
         where: () => ({
           limit: async (count: number) => rows.slice(0, count),
-          then: (
-            resolve: (value: Array<{ id: number }>) => unknown,
-            reject: (reason: unknown) => unknown
-          ) => Promise.resolve(rows).then(resolve, reject)
+          orderBy: async () => rows
         })
       })
     }))
@@ -397,27 +394,23 @@ describe('telegram resource card', () => {
     expect(unpinChatMessage).toHaveBeenCalledWith(-200001, 456);
   });
 
-  // TODO: skip for now
-  it.skip('uses the publisher name when the resource has no fansub', async () => {
+  it('allows the publisher name through the filter but skips sending without a fansub', async () => {
     const resource = createPushResource({ fansub: null });
-    const sendPhoto = vi.fn().mockResolvedValue({ message_id: 124 });
+    const sendPhoto = vi.fn();
     const { records, database } = createTelegramDatabase();
     const { mod } = createPushModule({
       resources: [resource],
       database,
       api: { sendPhoto }
     });
+    vi.spyOn(mod.logger, 'warn').mockImplementation(() => {});
 
     await mod.pushResourceMessage(1);
 
-    expect(sendPhoto).toHaveBeenCalledOnce();
-    expect(records[0]).toMatchObject({
-      resourceId: 1,
-      publisherId: 1,
-      fansubId: null,
-      status: TelegramMessageStatus.Sent,
-      telegramMessageId: 124
-    });
+    // ANi passes the allowlist, but telegram_messages requires a fansub ID.
+    expect(mod.system.modules.subjects.getSubjectMetadata).toHaveBeenCalledWith(resource.subjectId);
+    expect(sendPhoto).not.toHaveBeenCalled();
+    expect(records).toHaveLength(0);
   });
 
   it('marks the telegram message failed when sending photo fails', async () => {
@@ -1059,16 +1052,19 @@ describe('telegram resource card', () => {
     expect(enqueueResourceMessages).toHaveBeenCalledWith([11]);
   });
 
-  // TODO: skip for now
-  it.skip('pushes all resources of a manually specified subject', async () => {
-    const database = createResourceLookupDatabase([{ id: 11 }, { id: 12 }]);
+  it('enqueues subject resources individually in query order with the requested options', async () => {
+    const database = createResourceLookupDatabase([{ id: 12 }, { id: 11 }]);
     const { mod } = createPushModule({ database: database as any });
     const enqueueResourceMessages = vi.spyOn(mod, 'enqueueResourceMessages').mockResolvedValue([]);
+    const options = { force: true };
 
-    const ids = await mod.pushSubjectResourceMessages(615739);
+    const ids = await mod.pushSubjectResourceMessages(615739, options);
 
-    expect(ids).toEqual([11, 12]);
-    expect(enqueueResourceMessages).toHaveBeenCalledWith([11, 12]);
+    expect(ids).toEqual([12, 11]);
+    expect(enqueueResourceMessages.mock.calls).toEqual([
+      [[12], options],
+      [[11], options]
+    ]);
   });
 
   it('normalizes fansub hashtags', () => {
