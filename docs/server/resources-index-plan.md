@@ -59,7 +59,7 @@ is_deleted = false AND duplicated_id IS NULL
 - `resources_live_magnet_created_at_index`
 - `resources_duplicated_id_not_null_index`
 
-这批索引服务资源写入、更新以及 duplicated id 的维护逻辑。
+这批索引原用于资源写入、更新以及 duplicated id 的维护，已在迁移 `0008_resources-index-audit.sql` 中删除。
 
 ### 3. 旧全表兜底索引
 
@@ -75,6 +75,12 @@ is_deleted = false AND duplicated_id IS NULL
 - `resources_title_search_index`
 
 ## 建议长期保留的索引
+
+### `resources_magnet_index`
+
+`/detail/infohash/:hash` 和写入去重都使用 `magnet IN (...)` 精确匹配。详情查询覆盖已删除和重复资源，需要保留这个全表 B-Tree 索引。
+
+排查 [#2964](https://github.com/yjl9903/AnimeGarden/issues/2964) 时，分别用较早发布的资源和不存在的 hash 执行 `EXPLAIN (ANALYZE, BUFFERS)`。检查查询是否按 magnet 定位候选行，以及是否沿时间索引扫描并过滤了大量无关行。
 
 ### `unique_resources_provider_id`
 
@@ -163,17 +169,6 @@ is_deleted = false AND duplicated_id IS NULL
   - `ORDER BY created_at`
 - 新增的 `resources_live_title_created_at_index` 更贴近真实 SQL
 
-### `resources_magnet_index`
-
-建议作为中优先级删除候选。
-
-原因：
-
-- 写路径去重更贴近 `resources_live_magnet_created_at_index`
-- 而详情里的 `magnet ILIKE 'prefix%'` 查询，并不能很好地依赖当前普通 B-Tree
-
-因此旧索引的保留价值有限，但仍建议观察后再删。
-
 ## 当前不建议优先删除的索引
 
 ### `resources_sort_by_created_at`
@@ -209,10 +204,10 @@ is_deleted = false AND duplicated_id IS NULL
 
 - `resources_subject_id_index`
 - `resources_title_index`
-- `resources_magnet_index`
 
 ### 先长期保留
 
+- `resources_magnet_index`
 - `unique_resources_provider_id`
 - `resources_sort_by_created_at`
 

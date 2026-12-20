@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, lt, gt } from 'drizzle-orm';
 
-import { type ProviderType, SupportProviders } from '@animegarden/client';
-import { normalizeBtihToBase32, normalizeBtihToHex } from '@animegarden/shared';
+import type { ProviderType } from '@animegarden/client';
+import { extractBtihFromMagnet } from '@animegarden/shared';
 
 import type { NotifiedResource, ResourcePatch } from '../system/types.ts';
 import type { System, Notification } from '../system/index.ts';
@@ -25,6 +25,7 @@ import type { FoundResource } from './query.ts';
 import { DetailsManager } from './details.ts';
 import { QueryManager, RESOURCE_SELECTOR } from './query.ts';
 import { buildTitleSearchSql, transformNewResources } from './transform.ts';
+import { compareDuplicateResources, getMagnetVariants } from './duplicates.ts';
 
 export * from './types.ts';
 
@@ -77,15 +78,6 @@ type ExistingUpsertResource = {
   publisherId: number;
   fansubId: number | null;
   subjectId: number | null;
-  isDeleted: boolean | null;
-};
-
-type DuplicateResource = {
-  id: number;
-  provider: ProviderType;
-  magnet: string;
-  createdAt: Date;
-  duplicatedId: number | null;
   isDeleted: boolean | null;
 };
 
@@ -520,16 +512,16 @@ export class ResourcesModule extends Module<System['modules']> {
       { count: 5 }
     );
 
-    // magnet -> 2 magnet variants
-    const magnets = new Map<string, string[]>();
+    // Merge both encodings into one group, retaining exact nonstandard seed URLs.
+    const magnets = new Map<string, Set<string>>();
     for (const seed of seeds) {
       if (!seed.magnet) continue;
-      const variants = [normalizeBtihToHex(seed.magnet), normalizeBtihToBase32(seed.magnet)].filter(
-        Boolean
-      );
-      if (variants.length === 2) {
-        magnets.set(variants[0], variants);
-      }
+      const btih = extractBtihFromMagnet(seed.magnet);
+      const variants = btih ? getMagnetVariants(btih.value) : [];
+      const key = variants[0] ?? seed.magnet;
+      const group = magnets.get(key) ?? new Set(variants);
+      group.add(seed.magnet);
+      magnets.set(key, group);
     }
 
     if (magnets.size === 0) {
@@ -556,7 +548,10 @@ export class ResourcesModule extends Module<System['modules']> {
             .select(DUPLICATE_RESOURCE_SELECTOR)
             .from(resourceSchema)
             .where(
-              and(eq(resourceSchema.isDeleted, false), inArray(resourceSchema.magnet, variants))
+              and(
+                eq(resourceSchema.isDeleted, false),
+                inArray(resourceSchema.magnet, [...variants])
+              )
             ),
         { count: 5 }
       );
@@ -565,17 +560,7 @@ export class ResourcesModule extends Module<System['modules']> {
         continue;
       }
 
-      candidates.sort((lhs: DuplicateResource, rhs: DuplicateResource) => {
-        const providerPriority =
-          SupportProviders.indexOf(lhs.provider) - SupportProviders.indexOf(rhs.provider);
-        if (providerPriority !== 0) return providerPriority;
-
-        const createdAt = lhs.createdAt.getTime() - rhs.createdAt.getTime();
-        if (createdAt !== 0) return createdAt;
-
-        return lhs.id - rhs.id;
-      });
-
+      candidates.sort(compareDuplicateResources);
       const winner = candidates[0];
 
       for (const resource of candidates) {

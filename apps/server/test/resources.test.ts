@@ -1,6 +1,37 @@
+import { drizzle, type RemoteCallback } from 'drizzle-orm/pg-proxy';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ResourcesModule, shouldOverwriteSubjectId } from '../src/resources';
+
+it('groups both BTIH encodings once and re-elects a preferred source despite old markers', async () => {
+  const prefix = 'magnet:?xt=urn:btih:';
+  const hex = '334edb661d53c95231b1385eed8927c9c766b92a';
+  const base32 = 'GNHNWZQ5KPEVEMNRHBPO3CJHZHDWNOJK';
+  const rows = [
+    [1, 'moe', prefix + hex.toUpperCase(), '2026-01-01', null, false],
+    [2, 'dmhy', prefix + base32.toLowerCase(), '2026-01-02', 1, false]
+  ];
+  const execute = vi
+    .fn<RemoteCallback>()
+    .mockResolvedValueOnce({ rows })
+    .mockResolvedValueOnce({ rows })
+    .mockResolvedValue({ rows: [] });
+  const module = new ResourcesModule({ database: drizzle(execute) } as any);
+
+  expect(await module.maintainDuplicatedResources([1, 2])).toEqual({
+    attached: [1],
+    detached: [2]
+  });
+  const queries = execute.mock.calls.filter(([sql]) => sql.includes('"magnet" in ('));
+  expect(queries).toHaveLength(1);
+  expect(queries[0][1]).toEqual([
+    false,
+    prefix + hex,
+    prefix + hex.toUpperCase(),
+    prefix + base32,
+    prefix + base32.toLowerCase()
+  ]);
+});
 
 describe('resource subject id upsert policy', () => {
   it('preserves an existing subject id when re-indexing has no match by default', () => {

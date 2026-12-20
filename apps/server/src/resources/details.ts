@@ -1,6 +1,6 @@
 import type { ConsolaInstance } from 'consola';
 
-import { and, eq, ilike, desc } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 
 import {
   type ProviderType,
@@ -23,6 +23,7 @@ import { DETAIL_EXPIRE } from '../constants.ts';
 import type { DatabaseResource } from './types.ts';
 
 import { RESOURCE_SELECTOR } from './query.ts';
+import { compareInfoHashMatches, getMagnetVariants } from './duplicates.ts';
 
 type RedisCache = {
   resource: DatabaseResource;
@@ -33,6 +34,12 @@ type RedisCache = {
 
 export interface GetResourceDetailOptions {
   force?: boolean;
+
+  /** Database snapshot used to verify torrent identity and override stale cached flags. */
+  resourceSnapshot?: Pick<
+    DatabaseResource,
+    'id' | 'magnet' | 'isDeleted' | 'duplicatedId' | 'isDetailHidden'
+  >;
 }
 
 export class DetailsManager {
@@ -55,15 +62,22 @@ export class DetailsManager {
   ) {
     const { query } = this.system.modules.resources;
 
+    // A provider can replace a torrent after the caller reads the resource.
+    const snapshot = options.resourceSnapshot;
+    const matchesSnapshot = (row: DatabaseResource) =>
+      !snapshot || (row.id === snapshot.id && row.magnet === snapshot.magnet);
+
     // 1. Get from redis
     if (!options.force) {
       const cache = await this.getByProviderIdFromRedis(provider, providerId);
-      if (cache) {
+      if (cache && matchesSnapshot(cache.resource)) {
+        const resource = await query.transform(cache.resource);
+
         return {
-          resource: await query.transform(cache.resource),
+          resource: snapshot ? { ...resource, isDetailHidden: snapshot.isDetailHidden } : resource,
           detail: cache.detail,
-          isDeleted: cache.isDeleted,
-          duplicatedId: cache.duplicatedId
+          isDeleted: snapshot ? snapshot.isDeleted : cache.isDeleted,
+          duplicatedId: snapshot ? snapshot.duplicatedId : (cache.duplicatedId ?? null)
         };
       }
     }
@@ -75,7 +89,7 @@ export class DetailsManager {
       .where(and(eq(resources.provider, provider), eq(resources.providerId, providerId)));
 
     const found = resp1[0];
-    if (!found) {
+    if (!found || !matchesSnapshot(found)) {
       return {
         resource: undefined,
         detail: undefined,
@@ -166,9 +180,10 @@ export class DetailsManager {
     return result.detail !== undefined;
   }
 
+  /** Resolves all exact BTIH matches, then loads only the preferred provider's detail. */
   public async getByInfoHash(infoHash: string) {
-    const trimmed = infoHash.trim();
-    if (!trimmed) {
+    const magnets = getMagnetVariants(infoHash);
+    if (!magnets.length) {
       return {
         resource: undefined,
         detail: undefined,
@@ -177,27 +192,23 @@ export class DetailsManager {
       };
     }
 
-    const upper = trimmed.toUpperCase();
-    const isHex = /^[0-9A-F]{40}$/.test(upper);
-    const isBase32 = /^[A-Z2-7]{32}$/.test(upper);
-    if (!isHex && !isBase32) {
-      return {
-        resource: undefined,
-        detail: undefined,
-        isDeleted: false,
-        duplicatedId: undefined
-      };
-    }
-
-    const magnetPrefix = `magnet:?xt=urn:btih:${upper}`;
-    const resp = await this.system.database
-      .select(RESOURCE_SELECTOR)
+    // Keep the indexed magnet column untouched and restrict selection to this BTIH.
+    const candidates = await this.system.database
+      .select({
+        id: resources.id,
+        provider: resources.provider,
+        providerId: resources.providerId,
+        href: resources.href,
+        createdAt: resources.createdAt,
+        isDeleted: resources.isDeleted,
+        duplicatedId: resources.duplicatedId,
+        isDetailHidden: resources.isDetailHidden,
+        magnet: resources.magnet
+      })
       .from(resources)
-      .where(ilike(resources.magnet, `${magnetPrefix}%`))
-      .orderBy(desc(resources.createdAt))
-      .limit(1);
+      .where(inArray(resources.magnet, magnets));
 
-    const found = resp[0];
+    const [found] = candidates.sort(compareInfoHashMatches);
     if (!found) {
       return {
         resource: undefined,
@@ -207,15 +218,15 @@ export class DetailsManager {
       };
     }
 
-    const provider = found.provider as ProviderType;
+    const provider = found.provider;
     const providerInstance = ScraperProviders.get(provider);
 
-    return await this.getByProviderId(provider, found.providerId, async () => {
-      if (!providerInstance) {
-        return undefined;
-      }
-      return await providerInstance.fetchResourceDetail(this.system, found.href);
-    });
+    return await this.getByProviderId(
+      provider,
+      found.providerId,
+      async () => providerInstance?.fetchResourceDetail(this.system, found.href),
+      { resourceSnapshot: found }
+    );
   }
 
   private async fixResourceWithDetail(

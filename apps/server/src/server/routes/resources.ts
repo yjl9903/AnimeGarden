@@ -3,6 +3,7 @@ import type { Context } from 'hono';
 import { type ProviderType, SupportProviders, parseURLSearch } from '@animegarden/client';
 
 import type { System } from '../../system/index.ts';
+import type { FoundResource } from '../../resources/query.ts';
 
 import { memo } from '../../utils/index.ts';
 import { type Provider, ScraperProviders } from '../../providers/index.ts';
@@ -96,6 +97,25 @@ export const defineResourcesRoutes = defineHandler((sys, app) => {
     }
   );
 
+  /** Keep internal flags out of public detail responses without modifying cached objects. */
+  function sendDetail<T extends { resource: FoundResource; duplicatedId?: number | null }>(
+    c: Context,
+    resp: T
+  ) {
+    c.header('Cache-Control', `public, max-age=${24 * 60 * 60}`);
+    if (isEnable(c, 'internal')) {
+      return c.json({ status: 'OK', ...resp });
+    }
+
+    const {
+      duplicatedId,
+      resource: { isDetailHidden, ...resource },
+      ...rest
+    } = resp;
+
+    return c.json({ status: 'OK', ...rest, resource });
+  }
+
   app
     .all('/resources', etag(), (c) => {
       return listResources(c, sys);
@@ -127,14 +147,7 @@ export const defineResourcesRoutes = defineHandler((sys, app) => {
           return c.json({ ...resp }, 404);
         }
 
-        c.header('Cache-Control', `public, max-age=${24 * 60 * 60}`);
-
-        if (isEnable(c, 'internal')) {
-          return c.json(resp);
-        }
-
-        const { isDetailHidden, ...resource } = resp.resource;
-        return c.json({ ...resp, resource });
+        return sendDetail(c, resp);
       });
   }
 
@@ -181,10 +194,7 @@ export const defineResourcesRoutes = defineHandler((sys, app) => {
       );
     }
 
-    c.res.headers.set('Cache-Control', `public, max-age=${24 * 60 * 60}`);
-
-    const { isDetailHidden, ...resource } = resp.resource;
-    return c.json({ status: 'OK', ...resp, resource });
+    return sendDetail(c, resp);
   });
 
   return app;

@@ -10,23 +10,32 @@ it('serves hidden detail bodies from cache without a visibility lookup', async (
   const resource = { id: 1, provider: 'dmhy', providerId: '123' };
   const detail = { description: 'body' };
   const findFirst = vi.fn().mockResolvedValue({ href: '123_title.html' });
-  const getByProviderId = vi.fn().mockResolvedValue({
+  const result = {
     resource: { ...resource, isDetailHidden: true },
+    duplicatedId: 42,
+    isDeleted: false,
     detail
-  });
+  };
+  const getByProviderId = vi.fn().mockResolvedValue(result);
+  const getByInfoHash = vi.fn().mockResolvedValue(result);
   const app = new Hono<AppEnv>();
   defineResourcesRoutes(
     {
       database: { query: { resources: { findFirst } } },
-      modules: { resources: { details: { getByProviderId } } }
+      modules: { resources: { details: { getByProviderId, getByInfoHash } } }
     } as unknown as System,
     app
   );
 
-  for (const path of ['/detail/dmhy/123', '/detail/dmhy/123_title.html']) {
+  for (const path of [
+    '/detail/dmhy/123',
+    '/resource/dmhy/123',
+    '/detail/dmhy/123_title.html',
+    '/detail/infohash/334edb661d53c95231b1385eed8927c9c766b92a'
+  ]) {
     const original = await app.request(path);
     expect(original.status).toBe(200);
-    expect(await original.json()).toEqual({ status: 'OK', resource, detail });
+    expect(await original.json()).toEqual({ status: 'OK', resource, detail, isDeleted: false });
 
     const internal = await app.request(path + '?internal=true', {
       headers: { 'If-None-Match': original.headers.get('etag')! }
@@ -36,6 +45,8 @@ it('serves hidden detail bodies from cache without a visibility lookup', async (
     expect(await internal.json()).toEqual({
       status: 'OK',
       resource: { ...resource, isDetailHidden: true },
+      duplicatedId: 42,
+      isDeleted: false,
       detail
     });
   }
@@ -43,6 +54,7 @@ it('serves hidden detail bodies from cache without a visibility lookup', async (
   expect(findFirst).toHaveBeenCalledOnce();
   expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ columns: { href: true } }));
   expect(getByProviderId).toHaveBeenCalledTimes(2);
+  expect(getByInfoHash).toHaveBeenCalledTimes(2);
 });
 
 it('caches one filtered query per sitemap month', async ({ onTestFinished }) => {

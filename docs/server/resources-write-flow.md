@@ -86,16 +86,20 @@ REST API、详情、收藏夹、RSS 和 MCP 对外返回的 `size` 或 `enclosur
 3. 调用 `provider.fetchLatestResources(sys)` 抓最新资源。
 4. `dmhy` / `moe` 会翻页抓取，直到某一页已经没有新的 `providerId`。
 5. `ani` 直接抓最新列表，再过滤 DB 中已经存在的 `providerId`。
-6. 抓到的资源先转换出发布者和字幕组信息，分别写入 `users`、`teams`。
-7. 再把资源转换成 `NewResource`，统一传给 `sys.modules.resources.insertResources(...)`。
-8. `insertResources()` 会：
-   - 先按 `provider:providerId` 去重
-   - 做标题标准化、大小转换、分词和 subject 匹配
-   - 生成 `titleSearch`
-   - 计算 `duplicatedId`
-   - 执行 `insert into resources ... onConflictDoNothing()`
-9. 如果开启 `updateDuplicatedId`，插入后还会把后续重复资源的 `duplicatedId` 更新到当前根资源。
-10. 插入成功后，`cron` 更新 provider refresh timestamp，并调用 `notifyRefreshedResources(...)`。
+6. 将抓到的资源转换为 `NewResource`，交给 `upsertResources()` 批量插入或更新。按
+   `provider:providerId` 去重后写入用户和字幕组，执行标题标准化、大小转换、分词和 subject 匹配。
+7. 将变更的资源 ID 交给 `maintainDuplicatedResources()` 重算重复关系。
+8. 如果资源或重复关系发生变化，更新 provider refresh timestamp 并调用 `notifyRefreshedResources()`。
+
+### 同一磁链的主资源
+
+写入去重与 infohash 反查共用 `getMagnetVariants()`，同时匹配 Hex、Base32 的全大写和全小写形式。
+同批种子按小写 Hex 磁链归组，写入去重还保留本批实际出现的非标准磁链原文，用于精确匹配。
+
+写入时只在 `is_deleted = false` 的候选中选主。按 `SupportProviders` 顺序
+（`dmhy > moe > mikan > ani`）选择来源，同来源选发布时间最早的记录，时间相同选资源
+`id` 最小的记录。主资源的 `duplicated_id` 置空，其余候选直接指向主资源。
+旧的重复标记和 `is_detail_hidden` 均不影响选主。
 
 ### 写入结果
 
@@ -118,10 +122,7 @@ REST API、详情、收藏夹、RSS 和 MCP 对外返回的 `size` 或 `enclosur
 
 1. 协调器启动 `resources/jobs.ts` 的 `runSyncJob(sys, platform, options)`。
 2. 调用 `provider.fetchResourcePages(sys, start, end)` 抓指定页区间。
-3. 把抓到的数据逐条传给 `sys.modules.resources.updateResource(r, updatedAt)`。
-4. `updateResource()` 会先重新执行和插入时相同的 transform。
-5. 如果 `(provider, providerId)` 在数据库中不存在，则回退到 `insertResources()`，也就是“更新链路中的新资源补插入”。
-6. 如果数据库中已存在，则逐字段比较并更新：
+3. 将资源批量交给 `upsertResources()`，插入新记录，并对已有记录逐字段比较和更新：
    - `isDeleted`
    - `href`
    - `magnet`
@@ -134,23 +135,20 @@ REST API、详情、收藏夹、RSS 和 MCP 对外返回的 `size` 或 `enclosur
    - `titleSearch`
    - 重新匹配不到 subject 时，默认保留已有的非空 `subjectId`；只有显式传入
      `resetSubjectId: true` 才会把它清空
-7. 同时强制重算当前资源的 `duplicatedId`。
-8. 然后清空指向当前资源的旧重复链，再把更晚的同标题 / 同 magnet 资源重新挂到当前资源下。
-9. 所有资源更新完成后，路由层汇总 `updated / inserted / duplicated`，并发送一次 resources 更新通知。
+4. 对本次抓取窗口执行删标，再统一维护重复关系并通知。
 
 ### 删标流程
 
-更新结束后，同一个 `/sync` 请求还会继续执行删标：
-
-1. 调用 `sys.modules.resources.syncResources(platform, newResources)`。
+1. 调用 `markDeletedResources(platform, newResources)`。
 2. 以本次抓到的最小和最大 `createdAt` 为边界，在数据库中找出：
    - provider 相同
    - 仍然 `isDeleted = false`
    - 落在同一时间窗口内
    - 但本次抓取结果中不存在的资源
 3. 把这些资源统一标记为 `isDeleted = true`。
-4. 把所有指向这些已删资源的 `duplicatedId` 清空。
-5. 再发送一次“删除资源”通知。
+4. 合并新增、更新和删标的资源 ID，按这些行的当前磁链重算各组主资源。若资源更换磁链，
+   旧磁链组需等组内其他资源触发重算才能修正。
+5. 有变化时发布一次资源更新通知。
 
 ### 写入结果
 
@@ -179,9 +177,10 @@ REST API、详情、收藏夹、RSS 和 MCP 对外返回的 `size` 或 `enclosur
 通知内容包括：
 
 - `resources.inserted`
+- `resources.updated`
 - `resources.deleted`
-- `duplicated.inserted`
-- `duplicated.duplicated`
+- `duplicated.attached`（从主资源变成重复资源）
+- `duplicated.detached`（从重复资源变成主资源）
 
 ### 2. `server` 负责订阅
 
@@ -194,8 +193,8 @@ REST API、详情、收藏夹、RSS 和 MCP 对外返回的 `size` 或 `enclosur
 `ResourcesModule.refresh(notification)` 会进一步进入 `QueryManager.onNotifications(notification)`，执行：
 
 1. 清空 Redis 查询缓存和精确查询缓存
-2. 根据通知里的 `deleted` / `duplicated` 移除任务缓存中的旧资源
-3. 根据通知里的 `inserted` / `duplicated.inserted` 重新从数据库加载最新 live root 资源
+2. 根据通知里的 `deleted`、`updated` 和 `duplicated.attached` 移除任务缓存中的旧资源
+3. 根据通知里的 `inserted`、`updated` 和 `duplicated.detached` 从数据库加载最新的未删除主资源
 4. 把这些资源塞回现有 task 缓存
 
 因此服务间真实的流转关系是：
@@ -217,6 +216,21 @@ REST API、详情、收藏夹、RSS 和 MCP 对外返回的 `size` 或 `enclosur
 - `/detail/infohash/:hash`
 
 都会进入 `Resources.details.getByProviderId()` 或 `getByInfoHash()`。
+
+`/detail/infohash/:hash` 先将输入转换成 Hex 和 Base32 两种编码，分别用全大写、全小写的
+hash 拼出完整的 `magnet:?xt=urn:btih:<hash>`，在 `resources.magnet` 上精确匹配所有候选。
+优先选择与全站列表一致的未删除主资源（`is_deleted = false AND duplicated_id IS NULL`）。
+找不到主资源时，依次考虑同一 hash 下的未删除重复资源、删除状态未知的资源和已删除资源。
+同一优先级沿用写入去重的来源、发布时间和 ID 排序。只加载选中资源的详情，
+不沿旧 `duplicated_id` 跳到其他磁链，也不通过反查修复重复关系。
+
+命中 Redis 时校验资源 ID 和磁链，用本次反查读到的 `isDeleted`、`duplicatedId` 和
+`isDetailHidden` 覆盖缓存中的旧状态。普通 provider 详情请求仍按原有缓存周期刷新。
+两个详情入口默认均省略顶层 `duplicatedId` 和 `resource.isDetailHidden`，
+`internal=true` 时返回这两个字段。隐藏 Web 详情不影响选主和公开 API 的正文。
+
+格式错误返回 `400`，没有匹配返回 `404`，不会回退到前缀扫描。入库时应将 tracker
+单独存放，附带额外参数或 hash 大小写混写的存量 magnet 无法通过此接口匹配。
 
 DMHY 的纯数字 ID 会先查询 `resources` 表以补全详情 URL。查询成功但没有对应资源时返回
 `404`；数据库超时或连接故障会向上传播，由统一错误处理返回 `5xx`，不会转换成资源不存在。
