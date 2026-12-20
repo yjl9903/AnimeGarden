@@ -478,8 +478,8 @@ importers:
         specifier: 1.2.30
         version: 1.2.30
       '@iconify-json/devicon':
-        specifier: 1.2.91
-        version: 1.2.91
+        specifier: 1.2.94
+        version: 1.2.94
       '@iconify-json/fluent':
         specifier: 1.2.63
         version: 1.2.63
@@ -2015,8 +2015,8 @@ packages:
   '@iconify-json/carbon@1.2.30':
     resolution: {integrity: sha512-54GoLfi17qzhbdwOAbYvzpRBz2QNYAekghLyEHv1GpQN/Jmd3c/la8T71109n8lfmyWknPcLi/+OTAIT1VL0IA==}
 
-  '@iconify-json/devicon@1.2.91':
-    resolution: {integrity: sha512-PBYlf0WnrztkXn2KMLE8wmbigMHE5yNyIWudCNuHGg8avO/PuQgOegcQmOCbThDIdHamwhBofvbpGG4qkFDndQ==}
+  '@iconify-json/devicon@1.2.94':
+    resolution: {integrity: sha512-hoZr6SPan06rEwE6BlGa7+CZs6+SdJcyMZQaSDY9r/H6nnchw/hBklNHIbunXi0hTkKQqvoNFVUHdAJmtAL1Hw==}
 
   '@iconify-json/fluent@1.2.63':
     resolution: {integrity: sha512-AsuOrEiEuafjzjPrTM2Etv7NpZR+U4Ae3W6Fcp24sFHTGJC2+XbbIDDZmDbmYihmq/5OCED9bSJS29b/wgvxRw==}
@@ -8933,7 +8933,7 @@ snapshots:
     dependencies:
       '@iconify/types': 2.0.0
 
-  '@iconify-json/devicon@1.2.91':
+  '@iconify-json/devicon@1.2.94':
     dependencies:
       '@iconify/types': 2.0.0
 
