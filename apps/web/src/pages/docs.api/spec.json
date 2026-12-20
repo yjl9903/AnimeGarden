@@ -89,13 +89,12 @@
     },
     "/users": {
       "get": {
-        "summary": "获取用户列表",
-        "description": "返回全部发布者。",
+        "summary": "获取发布者列表",
         "operationId": "getUsers",
         "tags": ["Users"],
         "responses": {
           "200": {
-            "description": "成功获取用户列表",
+            "description": "发布者列表",
             "content": {
               "application/json": {
                 "schema": {
@@ -123,12 +122,11 @@
     "/teams": {
       "get": {
         "summary": "获取字幕组列表",
-        "description": "返回全部字幕组。",
         "operationId": "getTeams",
         "tags": ["Users"],
         "responses": {
           "200": {
-            "description": "成功获取字幕组列表",
+            "description": "字幕组列表",
             "content": {
               "application/json": {
                 "schema": {
@@ -155,13 +153,13 @@
     },
     "/subjects": {
       "get": {
-        "summary": "获取主题列表",
+        "summary": "获取番剧列表",
         "description": "返回当前未归档的番剧条目。",
         "operationId": "getSubjects",
         "tags": ["Subjects"],
         "responses": {
           "200": {
-            "description": "成功获取主题列表",
+            "description": "番剧列表",
             "content": {
               "application/json": {
                 "schema": {
@@ -280,7 +278,7 @@
         }
       },
       "post": {
-        "summary": "获取资源列表 (POST)",
+        "summary": "获取资源列表",
         "description": "只读查询，与 GET 行为相同。",
         "operationId": "postResources",
         "tags": ["Resources"],
@@ -448,7 +446,7 @@
         }
       },
       "post": {
-        "summary": "获取指定提供商的资源列表 (POST)",
+        "summary": "获取指定提供商的资源列表",
         "description": "只读查询，与 GET 行为相同。",
         "operationId": "postProviderResources",
         "tags": ["Resources"],
@@ -527,7 +525,7 @@
     },
     "/detail/{provider}/{id}": {
       "get": {
-        "summary": "获取资源详情 (别名)",
+        "summary": "通过来源站和资源 ID 查询资源详情",
         "operationId": "getDetailAlias",
         "tags": ["Resources"],
         "parameters": [
@@ -553,7 +551,7 @@
         ],
         "responses": {
           "200": {
-            "description": "资源及可取得的详情。",
+            "description": "资源信息及可用的详情。",
             "content": {
               "application/json": {
                 "schema": {
@@ -583,7 +581,7 @@
     "/collection": {
       "post": {
         "summary": "创建或复用收藏夹",
-        "description": "保存可重复查询的筛选条件；相同 hash 复用已有收藏夹。POST 与 PUT 行为相同。",
+        "description": "保存筛选条件，供后续查询或订阅。",
         "operationId": "createCollection",
         "tags": ["Collections"],
         "requestBody": {
@@ -598,7 +596,7 @@
         },
         "responses": {
           "200": {
-            "description": "返回新建或已有记录；复用时不覆盖名称或配置。",
+            "description": "返回新建或已有的收藏夹，保留已有名称和配置。",
             "content": {
               "application/json": {
                 "schema": {
@@ -610,16 +608,16 @@
                     },
                     "id": {
                       "type": "integer",
-                      "description": "收藏夹站内 ID；读取和订阅使用 hash。"
+                      "description": "收藏夹站内 ID。"
                     },
                     "hash": {
                       "type": "string",
-                      "description": "服务端根据筛选配置计算的标识；名称和 authorization 不参与计算。用于 /collection/{hash} 查询及 /collection/{hash}/feed.xml 订阅。"
+                      "description": "用于查询和订阅收藏夹的标识。"
                     },
                     "createdAt": {
                       "type": "string",
                       "format": "date-time",
-                      "description": "该收藏夹最初保存的时间；复用已有记录时不会刷新。"
+                      "description": "收藏夹首次创建时间。"
                     }
                   },
                   "required": ["status", "id", "hash", "createdAt"]
@@ -646,7 +644,7 @@
       },
       "put": {
         "summary": "创建或复用收藏夹",
-        "description": "保存可重复查询的筛选条件；相同 hash 复用已有收藏夹。POST 与 PUT 行为相同。",
+        "description": "保存筛选条件，供后续查询或订阅。",
         "operationId": "upsertCollection",
         "tags": ["Collections"],
         "requestBody": {
@@ -661,7 +659,7 @@
         },
         "responses": {
           "200": {
-            "description": "返回新建或已有记录；复用时不覆盖名称或配置。",
+            "description": "返回新建或已有的收藏夹，保留已有名称和配置。",
             "content": {
               "application/json": {
                 "schema": {
@@ -673,16 +671,16 @@
                     },
                     "id": {
                       "type": "integer",
-                      "description": "收藏夹站内 ID；读取和订阅使用 hash。"
+                      "description": "收藏夹站内 ID。"
                     },
                     "hash": {
                       "type": "string",
-                      "description": "服务端根据筛选配置计算的标识；名称和 authorization 不参与计算。用于 /collection/{hash} 查询及 /collection/{hash}/feed.xml 订阅。"
+                      "description": "用于查询和订阅收藏夹的标识。"
                     },
                     "createdAt": {
                       "type": "string",
                       "format": "date-time",
-                      "description": "该收藏夹最初保存的时间；复用已有记录时不会刷新。"
+                      "description": "收藏夹首次创建时间。"
                     }
                   },
                   "required": ["status", "id", "hash", "createdAt"]
@@ -773,7 +771,7 @@
                     "updatedAt": {
                       "type": "string",
                       "format": "date-time",
-                      "description": "资源结果生成时间；命中缓存时沿用原值。"
+                      "description": "资源结果生成时间。"
                     },
                     "filters": {
                       "type": "array",
@@ -1373,7 +1371,7 @@
     },
     "/detail/infohash/{hash}": {
       "get": {
-        "summary": "按 info hash 获取资源详情",
+        "summary": "通过磁力链接的 info hash 查询资源详情",
         "operationId": "getResourceDetailByInfoHash",
         "tags": ["Resources"],
         "parameters": [
@@ -1384,13 +1382,13 @@
             "schema": {
               "type": "string"
             },
-            "description": "种子的 info hash。例如从 `magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=example` 中提取 `0123456789abcdef0123456789abcdef01234567`。",
+            "description": "磁力链接中 `xt=urn:btih:` 后的哈希值。",
             "example": "0123456789abcdef0123456789abcdef01234567"
           }
         ],
         "responses": {
           "200": {
-            "description": "资源及可取得的详情。",
+            "description": "资源信息及可用的详情。",
             "content": {
               "application/json": {
                 "schema": {
@@ -2151,11 +2149,11 @@
           "name": {
             "type": "string",
             "default": "",
-            "description": "显示名称，不参与 hash 计算；仅修改名称不会更新已有收藏夹。"
+            "description": "收藏夹名称。仅修改名称不会更新已有收藏夹。"
           },
           "authorization": {
             "type": "string",
-            "description": "由调用方自行生成，无需申请 token；不参与 hash 计算，也不控制创建或公开读取权限。"
+            "description": "由调用方自行生成，无需申请。收藏夹可公开读取。"
           },
           "filters": {
             "type": "array",
@@ -2164,7 +2162,7 @@
             "items": {
               "$ref": "#/components/schemas/CollectionFilter"
             },
-            "description": "保存的筛选条件会在读取时重新查询；修改条件可能生成新的 hash。"
+            "description": "用于查询和订阅资源的筛选条件。"
           }
         },
         "required": ["authorization", "filters"],
@@ -2251,11 +2249,11 @@
           "name": {
             "type": "string",
             "default": "",
-            "description": "显示名称，不参与 hash 计算。"
+            "description": "筛选项名称。"
           },
           "searchParams": {
             "type": "string",
-            "description": "用于还原筛选，应与同级字段保持一致；服务端只使用同级结构化字段查询，不解析此值。"
+            "description": "用于还原筛选的查询字符串。请同时填写对应的筛选字段。"
           },
           "preset": {
             "type": "string",
@@ -2345,14 +2343,13 @@
           },
           "detail": {
             "$ref": "#/components/schemas/ResourceDetail",
-            "description": "抓取到的详情；详情尚未取得或抓取失败时省略，资源仍可返回 HTTP 200。"
+            "description": "暂无详情时省略此字段。"
           },
           "resource": {
             "$ref": "#/components/schemas/Resource"
           },
           "isDeleted": {
-            "type": ["boolean", "null"],
-            "description": "资源是否被标记删除；null 表示未确定。详情接口可能返回已删除资源。"
+            "type": ["boolean", "null"]
           }
         },
         "required": ["status", "resource", "isDeleted"]
@@ -2360,7 +2357,7 @@
     },
     "headers": {
       "ResponseTimestamp": {
-        "description": "响应生成时间；命中缓存时可能沿用缓存响应的时间。",
+        "description": "响应生成时间。",
         "schema": {
           "type": "string",
           "format": "date-time"
@@ -2379,11 +2376,11 @@
     },
     {
       "name": "Users",
-      "description": "用户和字幕组相关接口"
+      "description": "发布者和字幕组相关接口"
     },
     {
       "name": "Subjects",
-      "description": "番剧主题相关接口"
+      "description": "番剧相关接口"
     },
     {
       "name": "Collections",
