@@ -1,7 +1,7 @@
 # syntax = docker/dockerfile:1
 
 # Base Image
-FROM platformatic/node-caged:26.13.1-slim AS base
+FROM platformatic/node-caged:26.15.1-slim AS base
 
 LABEL fly_launch_runtime="Node.js"
 
