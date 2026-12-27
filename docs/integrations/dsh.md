@@ -119,7 +119,9 @@ Markdown 渲染直接列出原始字段与生成链接（标题、来源 `provid
 
 ### 埋点
 
-Client 直接向 `https://umami.animes.garden/api/send` 上报，复用网站 website id、页面路径 `/_/dsh-plugin` 与 `tag: "dsh-plugin"`。事件名与字段严格复用 `apps/web/src/utils/umami.ts`：`search.trigger`、`resources.filter.click`、`pikpak`、`download`、`resources.detail.click`、`anime.calendar.click`、`error.fetch-resources`；`search.trigger` 含搜索文本。进入面板时上报一次 PV（该部署把 pageview 记录为无 `name` 的 `event`）。失败静默，不影响界面。
+Client 直接向 `https://umami.animes.garden/api/send` 上报，复用网站 website id。构建时 `build.config.client.ts` 从 `plugins/dsh/package.json` 读取版本，为面板 PV 和自定义事件注入 `dsh-<version>` 标签，例如 `dsh-0.1.8`。旧版标签为 `dsh-plugin`，按路径 `/_/dsh-plugin` 可汇总所有版本。
+
+事件名与字段严格复用 `apps/web/src/utils/umami.ts`：`search.trigger`、`resources.filter.click`、`pikpak`、`download`、`resources.detail.click`、`anime.calendar.click`、`error.fetch-resources`；`search.trigger` 含搜索文本。进入面板时上报一次 PV（该部署把 pageview 记录为无 `name` 的 `event`）。失败静默，不影响界面。
 
 ### 浮窗播放
 

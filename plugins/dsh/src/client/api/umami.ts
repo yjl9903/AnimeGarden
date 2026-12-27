@@ -20,9 +20,6 @@ const UMAMI_HOSTNAME = 'animes.garden';
 /** Stable synthetic page URL for the panel (there is no real web route). */
 const PANEL_URL = 'https://animes.garden/_/dsh-plugin';
 
-/** Umami `tag` attached to every payload, marking DeepSeek Harness plugin traffic. */
-const SOURCE_TAG = 'dsh-plugin';
-
 /** Event payloads mirrored from the website's Umami schema. */
 export interface TrackEventMap {
   'search.trigger': {
@@ -56,7 +53,8 @@ function basePayload(title = ''): Record<string, string> {
     hostname: UMAMI_HOSTNAME,
     url: PANEL_URL,
     referrer: '',
-    tag: SOURCE_TAG
+    // The client build inlines the installed package version for both pageviews and events.
+    tag: process.env.DSH_UMAMI_TAG ?? 'dsh-plugin'
   };
 }
 

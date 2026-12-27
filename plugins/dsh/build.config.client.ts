@@ -2,6 +2,8 @@ import { fileURLToPath } from 'node:url';
 
 import { defineBuildConfig } from 'unbuild';
 
+import manifest from './package.json' with { type: 'json' };
+
 /**
  * Client half of the DeepSeek Harness bundle.
  *
@@ -43,7 +45,8 @@ export default defineBuildConfig({
   },
   // The artifact runs in a browser classic script; no `process` global exists there.
   replace: {
-    'process.env.NODE_ENV': JSON.stringify('production')
+    'process.env.NODE_ENV': JSON.stringify('production'),
+    'process.env.DSH_UMAMI_TAG': JSON.stringify(`dsh-${manifest.version}`)
   },
   rollup: {
     emitCJS: false,

@@ -20,6 +20,7 @@
 - `FEED_HOST` 指向 `api.animes.garden`，用于浏览器侧和页面展示的公开 API / feed 地址。
 
 Web 的 `APP_HOST`、`FEED_HOST`、`WEB_SERVER_URL`、`KEEPSHARE_ID`、`UMAMI_HOST` 和 `UMAMI_ID` 由 Vite 在构建时读取。修改这些值后需要重新构建 Web 镜像。
+Web 部署工作流还通过 `--build-arg` 传入 `VITE_WEB_RELEASE_DATE`（执行 `flyctl deploy` 时的 UTC+8 日期，格式为 `YYYYMMDD`）和 `VITE_WEB_COMMIT_SHA`（`GITHUB_SHA`），用于[在 Umami 中按版本筛选](../web/umami-tracking.md#按版本筛选)。
 
 Server 和 Feed 的 `APP_HOST`、`TELEGRAM_CHAT_ID`、`KEEPSHARE_ID` 和 `CRON_URL` 由 Fly 的 `[env]` 在进程启动时注入。两者可复用同一后端镜像。
 

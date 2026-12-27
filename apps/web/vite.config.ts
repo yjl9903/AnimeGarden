@@ -27,6 +27,13 @@ const { APP_HOST, FEED_HOST, WEB_SERVER_URL, KEEPSHARE_ID, UMAMI_HOST, UMAMI_ID 
     Object.entries(KNOWN_ENV).map(([key, value]) => [key, process.env[key] ?? value])
   ) as typeof KNOWN_ENV;
 
+/** Use the deployment date supplied by Fly's caller, even when redeploying an old commit. */
+function getUmamiTag(releaseDate?: string, commit?: string) {
+  if (!releaseDate || !/^\d{8}$/.test(releaseDate)) return undefined;
+  if (!commit || !/^[a-f0-9]{7,40}$/i.test(commit)) return undefined;
+  return `web-${releaseDate}-${commit.slice(0, 7).toLowerCase()}`;
+}
+
 function publishAgentSkills(outDir: string) {
   const skillName = 'animegarden';
   const source = path.resolve(import.meta.dirname, '../../skills', skillName);
@@ -106,7 +113,8 @@ export default defineConfig({
       analytics: {
         umami: {
           src: UMAMI_HOST,
-          id: UMAMI_ID
+          id: UMAMI_ID,
+          tag: getUmamiTag(process.env.VITE_WEB_RELEASE_DATE, process.env.VITE_WEB_COMMIT_SHA)
         }
         // plausible: {
         //   domain: PLAUSIBLE_HOST

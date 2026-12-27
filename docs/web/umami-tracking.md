@@ -28,6 +28,15 @@ track('nav.click.anime', { item: '动画标题', group: '周一' });
 - 需要控制触发时机的操作继续使用 `track`：例如复制成功、搜索去重以及聊天应用中键激活。RSS 保留显式 `onClick`；磁力链接继续由 `openMagnetLink` 阻止默认跳转并调用 `track('download', ...)`。
 - `track` 在 SSR、Umami 未加载或被拦截时静默跳过；同步上报错误不会打断用户操作。
 
+## 按版本筛选
+
+在 Umami 的 Overview 中按 [Tag](https://docs.umami.is/docs/tags) 筛选。Web 和 DSH 均在页面浏览与自定义事件中使用同一个版本标签。
+
+- Web 示例为 `web-20261228-255a4a2`。日期取 Fly 部署开始时的北京时间（UTC+8），后缀取提交号前 7 位。同一提交跨天重新发布会产生不同标签，已打开的旧页面继续使用加载时的版本。
+- [DSH 插件](../integrations/dsh.md#埋点)示例为 `dsh-0.1.8`，版本取自插件的 npm 包。按路径 `/_/dsh-plugin` 可汇总新旧插件的流量。
+
+Web 由 `vite.config.ts` 通过 `unplugin-analytics` 将标签写入 Umami 脚本的 `data-tag`。本地可用 `VITE_WEB_RELEASE_DATE=$(TZ=Asia/Shanghai date +%Y%m%d) VITE_WEB_COMMIT_SHA=$(git rev-parse HEAD) pnpm build:web` 验证。缺少发布日期或提交号时省略标签。开发模式仍不加载统计脚本。
+
 ## 当前已有埋点
 
 ### 资源下载和播放

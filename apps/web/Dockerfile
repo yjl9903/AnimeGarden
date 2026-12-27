@@ -48,6 +48,8 @@ ARG WEB_SERVER_URL=https://api.animes.garden/
 ARG KEEPSHARE_ID=gv78k1oi
 ARG UMAMI_HOST=umami.animes.garden
 ARG UMAMI_ID=bcff225d-6590-498e-9b39-3a5fc5c2b4d1
+ARG VITE_WEB_RELEASE_DATE
+ARG VITE_WEB_COMMIT_SHA
 
 # Build application and remove development dependencies
 # Dependencies were built during install; skip prepare after Husky is pruned.

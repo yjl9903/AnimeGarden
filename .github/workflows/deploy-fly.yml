@@ -58,6 +58,8 @@ jobs:
       - run: |
           flyctl deploy --config ./apps/web/fly.toml \
             --app animegarden-web-${{ github.event.inputs.environment }} \
+            --build-arg "VITE_WEB_RELEASE_DATE=$(TZ=Asia/Shanghai date +%Y%m%d)" \
+            --build-arg "VITE_WEB_COMMIT_SHA=$GITHUB_SHA" \
             --remote-only
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
