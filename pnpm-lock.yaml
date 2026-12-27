@@ -306,8 +306,8 @@ importers:
         specifier: 11.4.1
         version: 11.4.1
       grammy:
-        specifier: 1.48.0
-        version: 1.48.0(supports-color@10.2.2)
+        specifier: 1.48.1
+        version: 1.48.1(supports-color@10.2.2)
       hono:
         specifier: 5.0.3
         version: 5.0.3
@@ -5139,8 +5139,8 @@ packages:
   graceful-fs@4.2.11:
     resolution: {integrity: sha512-RbJ5/jmFcNNCcDV5o9eTnBLJ/HszWV0P73bc+Ff4nS/rJj+YaS6IGyiOL0VoBYX+l1Wrl3k63h/KrH+nhJ0XvQ==}
 
-  grammy@1.48.0:
-    resolution: {integrity: sha512-/QMphprJxroslpNCFR3SFQwOobjf6uCAmz+OzK94FAVvhQxG/NmKqnkLVhnKkcZ6hruwAFKka6+34Zzg5CjAiQ==}
+  grammy@1.48.1:
+    resolution: {integrity: sha512-dzgnSNNTAnl/kXDdQwkQZ0lSCL5bSWGw54XPWQ4qzAUSUjT0wSOLscllKXU9IWE7t2zeGUNt+hqwLzvxrEdGAA==}
     engines: {node: ^12.20.0 || >=14.13.1}
 
   h3@2.0.7:
@@ -12414,7 +12414,7 @@ snapshots:
 
   graceful-fs@4.2.11: {}
 
-  grammy@1.48.0(supports-color@10.2.2):
+  grammy@1.48.1(supports-color@10.2.2):
     dependencies:
       '@grammyjs/types': 5.2.0
       abort-controller: 3.0.0
