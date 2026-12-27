@@ -128,7 +128,7 @@ Redis 结果缓存和两条查询路径的成功结果 memo TTL 均为 5 分钟�
 
 ### 8. HTTP 入口限制深分页
 
-`/resources` 和 `/feed.xml` 会拒绝 `offset + limit > 10000` 的请求，避免深分页把慢查询压力直接打到数据库。
+`/resources` 和 `/feed.xml` 要求 `page × pageSize <= 1000`，超出时在查询前返回 HTTP 400，避免深分页增加数据库负担。
 
 ### 9. 过期与容量淘汰会释放 Task 持有的 intern 对象
 

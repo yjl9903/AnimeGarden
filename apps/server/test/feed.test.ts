@@ -345,8 +345,9 @@ describe('canonical resources feed cache', () => {
 
   it('rejects deep pagination before querying or caching a result', async () => {
     const { app, query } = setup();
-    expect((await app.request('/feed.xml?page=101&pageSize=100')).status).toBe(400);
+    expect((await app.request('/feed.xml?page=11&pageSize=100')).status).toBe(400);
     expect(query.find).not.toHaveBeenCalled();
+    expect((await app.request('/feed.xml?page=10&pageSize=100')).status).toBe(200);
   });
 });
 
@@ -454,13 +455,13 @@ describe('server slow query errors', () => {
     const find = vi.fn();
     const app = createResourcesAppWithFind(find);
 
-    const response = await app.request('http://localhost/resources?page=101&pageSize=100');
+    const response = await app.request('http://localhost/resources?page=11&pageSize=100');
 
     expect(response.status).toBe(400);
     expect(find).not.toHaveBeenCalled();
     await expect(response.json()).resolves.toMatchObject({
       status: 'ERROR',
-      message: 'Resources pagination is too deep. Please keep offset + limit <= 10000.'
+      message: 'Resources pagination is too deep. Please keep offset + limit <= 1000.'
     });
   });
 });

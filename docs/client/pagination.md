@@ -47,8 +47,8 @@ SDK 使用 `count` 连续请求多页时，`resources` 累积各页资源，`pag
 若显式传入 `pageSize`，该值会被尊重而不会被覆盖，返回的 `pagination.pageSize` 与请求一致。
 失败时的部分结果约定见[错误模型](./error-model.md)。
 
-服务端要求 `page × pageSize <= 10000`，超过上限返回 HTTP 400。`count: -1` 只表示客户端
-持续翻页，不会绕过此限制；匹配资源过多时，应增加番剧、字幕组或时间范围等筛选条件。
+服务端要求 `page × pageSize <= 1000`，超过上限返回 HTTP 400。每页 100 条时最多请求第 10 页，
+每页 1000 条时只能请求第 1 页。SDK 的 `count: -1` 也受此限制，匹配资源过多时应缩小筛选范围。
 
 ## 收藏夹查询
 
@@ -65,9 +65,8 @@ type CollectionResourcePage = {
 每个筛选条件默认查询第 `1` 页，每页最多 `1000` 条。收藏夹接口没有新增 `page` 或 `pageSize`
 入参，也没有与 `resources` 同级的 `complete` 字段。
 
-需要更多资源时，使用对应 `filters[i]` 的筛选条件调用 `/resources` 或 SDK `fetchResources`，
-并传入 `page: results[i].pagination.page + 1` 和相同的 `pageSize`。通过 HTTP 继续查询时，
-可复用 `filters[i].searchParams`，再设置 `page` 和 `pageSize`。
+需要更多资源时，可复用 `filters[i].searchParams`，按时间范围拆分后分别从第 1 页查询
+`/resources`。直接以 `pageSize: 1000` 请求第 2 页会超过分页上限。
 
 客户端 `CollectionFilter` 的查询结果态也使用 `resources` 和 `pagination`。
 这两个字段属于查询结果元数据，提交收藏夹以及计算收藏夹哈希时均会排除，不属于保存的筛选条件。

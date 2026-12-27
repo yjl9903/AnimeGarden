@@ -6,7 +6,7 @@ import {
 
 import type { ResolvedPaginationOptions } from '@animegarden/client';
 
-export const MAX_RESOURCES_OFFSET_LIMIT = 10000;
+export const MAX_RESOURCES_OFFSET_LIMIT = 1000;
 
 export interface ResourcesQueryErrorResponse {
   status: 400 | 503 | 504;
@@ -14,9 +14,9 @@ export interface ResourcesQueryErrorResponse {
   message: string;
 }
 
+/** Reject resource and feed requests whose last requested row exceeds the shared limit. */
 export function assertResourcesPagination(pagination: ResolvedPaginationOptions) {
-  const offset = (pagination.page - 1) * pagination.pageSize;
-  if (offset + pagination.pageSize > MAX_RESOURCES_OFFSET_LIMIT) {
+  if (pagination.page * pagination.pageSize > MAX_RESOURCES_OFFSET_LIMIT) {
     throw new ResourcesDeepPaginationError(MAX_RESOURCES_OFFSET_LIMIT);
   }
 }

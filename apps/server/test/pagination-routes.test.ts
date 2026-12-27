@@ -207,13 +207,13 @@ describe('resources page path param', () => {
     'checks the path page against the deep-pagination boundary for %s',
     async (base) => {
       const { app, find } = createPaginationApp();
-      const allowed = await app.request(`http://localhost${base}/10000?page=1&pageSize=1`);
+      const allowed = await app.request(`http://localhost${base}/1000?page=1&pageSize=1`);
 
       expect(allowed.status).toBe(200);
-      expect(await allowed.json()).toMatchObject({ pagination: { page: 10000, pageSize: 1 } });
+      expect(await allowed.json()).toMatchObject({ pagination: { page: 1000, pageSize: 1 } });
 
       find.mockClear();
-      const rejected = await app.request(`http://localhost${base}/10001?page=1&pageSize=1`);
+      const rejected = await app.request(`http://localhost${base}/1001?page=1&pageSize=1`);
 
       expect(rejected.status).toBe(400);
       expect(await rejected.json()).toMatchObject({ status: 'ERROR' });

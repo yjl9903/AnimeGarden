@@ -38,7 +38,7 @@ ETag/Last-Modified 格式化、条件请求判断、200/304 状态码与 Cache-C
 RSS 请求中的资源按番剧分类。标准字段 `title`、`link`、`guid`、`pubDate` 和 `enclosure`
 保持原有含义。
 
-全站 RSS 默认返回 100 条，`pageSize` 最大为 1000，两个接口的 HTTP 响应缓存时间均为
+全站 RSS 默认每页返回 100 条，`page × pageSize` 超过 1000 时返回 HTTP 400。两个接口的 HTTP 响应缓存时间均为
 1 小时。消费者仍需处理轮询期间超出返回窗口的资源，以及后续绑定修正。
 
 ## 全站 RSS 缓存与条件请求
