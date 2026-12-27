@@ -261,14 +261,14 @@ importers:
         specifier: 3.1194.0
         version: 3.1194.0
       '@hono/mcp':
-        specifier: 0.4.0
-        version: 0.4.0(@modelcontextprotocol/sdk@1.32.3(supports-color@10.2.2)(zod@3.25.76))(hono-rate-limiter@0.5.4(hono@5.0.3))(hono@5.0.3)(zod@3.25.76)
+        specifier: 0.4.2
+        version: 0.4.2(@modelcontextprotocol/sdk@1.32.3(supports-color@10.2.2)(zod@3.25.76))(hono-rate-limiter@0.5.4(hono@5.0.6))(hono@5.0.6)(zod@3.25.76)
       '@hono/node-server':
-        specifier: 2.1.13
-        version: 2.1.13(hono@5.0.3)
+        specifier: 2.2.0
+        version: 2.2.0(hono@5.0.6)
       '@hono/zod-validator':
-        specifier: 0.9.1
-        version: 0.9.1(hono@5.0.3)(zod@3.25.76)
+        specifier: 0.9.2
+        version: 0.9.2(hono@5.0.6)(zod@3.25.76)
       '@modelcontextprotocol/sdk':
         specifier: 1.32.3
         version: 1.32.3(supports-color@10.2.2)(zod@3.25.76)
@@ -309,8 +309,8 @@ importers:
         specifier: 1.48.1
         version: 1.48.1(supports-color@10.2.2)
       hono:
-        specifier: 5.0.3
-        version: 5.0.3
+        specifier: 5.0.6
+        version: 5.0.6
       ioredis:
         specifier: 6.2.0
         version: 6.2.0(supports-color@10.2.2)
@@ -360,8 +360,8 @@ importers:
         specifier: 0.11.0
         version: 0.11.0
       '@hono/node-server':
-        specifier: 2.1.13
-        version: 2.1.13(hono@5.0.3)
+        specifier: 2.2.0
+        version: 2.2.0(hono@5.0.6)
       '@onekuma/preset.css':
         specifier: 0.1.11
         version: 0.1.11
@@ -432,8 +432,8 @@ importers:
         specifier: 5.12.1
         version: 5.12.1
       hono:
-        specifier: 5.0.3
-        version: 5.0.3
+        specifier: 5.0.6
+        version: 5.0.6
       idb:
         specifier: 8.0.4
         version: 8.0.4
@@ -1953,22 +1953,22 @@ packages:
   '@grammyjs/types@5.2.0':
     resolution: {integrity: sha512-URnzUV3rBEkEtsHz/+/na8uDJS45eD0vXGM73Ucps2nKpdVfhT4+EyYV8lDftazVRoWN2mT2hjMzMEbSPURBhA==}
 
-  '@hono/mcp@0.4.0':
-    resolution: {integrity: sha512-wRpk4sCU04xpW1HM7Ln6bHfp8pQypfn0pwt2uxB9f2YykqHRJo+gnJfO1kc2XVfBkwiF/s2ReI3TKIGd9xwfqw==}
+  '@hono/mcp@0.4.2':
+    resolution: {integrity: sha512-1MMV44C1bjSEbK+LbVE334IDrTVTNeGw+KuLWcAQdS3okRYtlUDQikOvYvIA/RVhLuP5wLFtVDeSa7QB2sa5xw==}
     peerDependencies:
       '@modelcontextprotocol/sdk': ^1.32.2
       hono: '*'
       hono-rate-limiter: ^0.5.4
       zod: ^3.25.0 || ^4.0.0
 
-  '@hono/node-server@2.1.13':
-    resolution: {integrity: sha512-/GunSCimhJKMmv3jREzs5qk1DlWxjETtyxlqsQBSEsG7LUUeVpD2VEwrDsCqU4jdedRodnhJpOHW/64iugnQiw==}
-    engines: {node: '>=20'}
+  '@hono/node-server@2.2.0':
+    resolution: {integrity: sha512-eRiJ2DMgLE5RPSUmU/MApJpXf5TqK3RnGdqXldPExzX/90FdXN4o92r4TDSXowMSEJ6HSNJB6XfBiuiGsqdP4g==}
+    engines: {node: '>=22.12.0'}
     peerDependencies:
       hono: ^4 || ^5.0.0-0
 
-  '@hono/zod-validator@0.9.1':
-    resolution: {integrity: sha512-iiv6w0qrIc0arfvCtUqBWsvl4fXjzaTcQcCJTTtCnkawF9HHGE+KjEl0ox3gQJ6rKZEgE3mLExlQCF72M+mNuw==}
+  '@hono/zod-validator@0.9.2':
+    resolution: {integrity: sha512-ZQYspiuCcxcy3vPEIegrs+8NcSnDzdQYRzJmu/Y8rZJi0DFJX73IYCK8jXp+ulLRZ/R14LwElylyGURaQWGJaw==}
     peerDependencies:
       hono: '>=4.11.2'
       zod: ^3.25.0 || ^4.0.0
@@ -5204,8 +5204,8 @@ packages:
     resolution: {integrity: sha512-p981GJXImXdtToFBi2P9SiopUeDDqGiFYj/J29F0bNw9QiiTS/pyU5MwA2VhJCOdg0BD9rCamVrxVSv23PxPeg==}
     engines: {node: '>=16.9.0'}
 
-  hono@5.0.3:
-    resolution: {integrity: sha512-2xMH6gh8+aX9cAOtx+IflNZIwEHP5tvs7ENACWW07kyAIAdSqKl3XkfcTvZLfIgmAuPvhOSVcCW6toMOMpHANw==}
+  hono@5.0.6:
+    resolution: {integrity: sha512-1mYlei4WmYX7vg/+hN1Ok4MLmC2U6quQBOG4xBfwVIuAzmfWMckdF8N7oNqRNZrsGLF7iuhMvvxt660gf/C5SQ==}
     engines: {node: '>=22.12.0'}
 
   hookable@5.5.3:
@@ -8835,25 +8835,25 @@ snapshots:
 
   '@grammyjs/types@5.2.0': {}
 
-  '@hono/mcp@0.4.0(@modelcontextprotocol/sdk@1.32.3(supports-color@10.2.2)(zod@3.25.76))(hono-rate-limiter@0.5.4(hono@5.0.3))(hono@5.0.3)(zod@3.25.76)':
+  '@hono/mcp@0.4.2(@modelcontextprotocol/sdk@1.32.3(supports-color@10.2.2)(zod@3.25.76))(hono-rate-limiter@0.5.4(hono@5.0.6))(hono@5.0.6)(zod@3.25.76)':
     dependencies:
       '@modelcontextprotocol/sdk': 1.32.3(supports-color@10.2.2)(zod@3.25.76)
-      hono: 5.0.3
-      hono-rate-limiter: 0.5.4(hono@5.0.3)
+      hono: 5.0.6
+      hono-rate-limiter: 0.5.4(hono@5.0.6)
       pkce-challenge: 5.0.1
       zod: 3.25.76
 
-  '@hono/node-server@2.1.13(hono@4.13.24)':
+  '@hono/node-server@2.2.0(hono@4.13.24)':
     dependencies:
       hono: 4.13.24
 
-  '@hono/node-server@2.1.13(hono@5.0.3)':
+  '@hono/node-server@2.2.0(hono@5.0.6)':
     dependencies:
-      hono: 5.0.3
+      hono: 5.0.6
 
-  '@hono/zod-validator@0.9.1(hono@5.0.3)(zod@3.25.76)':
+  '@hono/zod-validator@0.9.2(hono@5.0.6)(zod@3.25.76)':
     dependencies:
-      hono: 5.0.3
+      hono: 5.0.6
       zod: 3.25.76
 
   '@iconify-json/ant-design@1.2.9':
@@ -9206,7 +9206,7 @@ snapshots:
 
   '@modelcontextprotocol/sdk@1.32.3(supports-color@10.2.2)(zod@3.25.76)':
     dependencies:
-      '@hono/node-server': 2.1.13(hono@4.13.24)
+      '@hono/node-server': 2.2.0(hono@4.13.24)
       ajv: 8.20.0
       ajv-formats: 3.0.1
       content-type: 1.0.5
@@ -12467,13 +12467,13 @@ snapshots:
 
   highlightjs-vue@1.0.0: {}
 
-  hono-rate-limiter@0.5.4(hono@5.0.3):
+  hono-rate-limiter@0.5.4(hono@5.0.6):
     dependencies:
-      hono: 5.0.3
+      hono: 5.0.6
 
   hono@4.13.24: {}
 
-  hono@5.0.3: {}
+  hono@5.0.6: {}
 
   hookable@5.5.3: {}
 
