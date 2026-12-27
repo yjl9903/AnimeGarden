@@ -77,7 +77,7 @@ REST API、详情、收藏夹、RSS 和 MCP 对外返回的 `size` 或 `enclosur
 ### 触发位置
 
 `Executor` 每 5 分钟为各 provider 调用 `queueFetch()`。手动入口是
-`POST /admin/resources/:provider`。
+`POST /admin/provider/:provider/fetch`。
 
 ### 执行流程
 
@@ -116,7 +116,8 @@ REST API、详情、收藏夹、RSS 和 MCP 对外返回的 `size` 或 `enclosur
 ### 触发位置
 
 `Executor` 每小时为各 provider 调用 `queueSync()`，默认同步第 1 至 10 页。
-手动入口是 `POST /admin/resources/:provider/sync`。
+手动入口是 `POST /admin/provider/:provider/sync`。
+`pnpm manager admin sync <provider> [--start <page>] [--end <page>]` 只发送显式指定的页码，省略的边界使用服务端默认值。命令输出任务入队结果。
 
 ### 执行流程
 
@@ -265,7 +266,7 @@ Provider 详情路由的进程内 memo 仍缓存正常结果，但不缓存抛�
 管理员可以通过受 Bearer secret 保护的接口修正单个资源的 Bangumi subject：
 
 ```http
-PATCH /admin/resources/:provider/:providerId
+PATCH /admin/resource/:provider/:providerId
 Content-Type: application/json
 
 { "subjectId": 123, "force": true }
@@ -332,7 +333,7 @@ server 直接写库。
 
 部署预期上它不承担主写职责，但代码上仍保留：
 
-- `/admin/resources/*` 资源管理转发路由
+- [管理接口](./architecture-overview.md#管理接口)的转发路由
 - detail 回填写路径
 
 因此它是“部署上偏只读、代码上非严格只读”的服务。
@@ -341,8 +342,7 @@ server 直接写库。
 
 ### 1. 资源管理路由
 
-普通 server 和 feed 对外提供带 Bearer 鉴权的 `/admin/*`。资源写请求经 `CRON_URL`
-转发到 cron 的 `/internal/cron/resources/*` 执行。cron 的 providers 管理接口位于 `/internal/cron/providers`。
+普通 server 和 feed 对外提供带 Bearer 鉴权的 `/admin/*`。抓取、同步和单条资源读写通过 `CRON_URL` 转发给 cron，路径映射见[管理接口](./architecture-overview.md#管理接口)。
 
 ### 2. 定时和手动任务共用执行器
 
@@ -380,7 +380,7 @@ server 直接写库。
 
 ## Web 详情页管理
 
-`GET /admin/resources/:provider/:id` 返回 `{status, resource}`。`resource` 包含资源标识、标题、`subjectId` 和 `isDetailHidden`。`:id` 是规范的来源 ID，例如 DMHY 的数字 ID。查询由 Server 转发至 Cron，直接读取资源行，即使尚无抓取的详情正文也能管理。
+`GET /admin/resource/:provider/:id` 返回 `{status, resource}`。`resource` 包含资源标识、标题、`subjectId` 和 `isDetailHidden`。`:id` 是规范的来源 ID，例如 DMHY 的数字 ID。查询由 Server 转发至 Cron，直接读取资源行，即使尚无抓取的详情正文也能管理。
 
 `PATCH` 同一路径只修改显式提供的资源字段。提交 `{"isDetailHidden":true}` 关闭该条 Web 详情页，提交 `{"isDetailHidden":false}` 恢复。可以同时传入 `subjectId`；两个字段在同一事务更新。`force: true` 仍用于强制抓取正文。成功响应包含 `resource`、`previous` 和 `changed`，请求强刷时还包含 `detailRefreshed`。
 

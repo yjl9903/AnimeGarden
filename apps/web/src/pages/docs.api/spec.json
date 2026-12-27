@@ -184,6 +184,48 @@
         }
       }
     },
+    "/subject/{id}": {
+      "get": {
+        "summary": "获取番剧条目",
+        "description": "按 Bangumi ID 查询已同步的番剧，包含已归档条目。",
+        "operationId": "getSubject",
+        "tags": ["Subjects"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Bangumi subject ID",
+            "schema": { "type": "integer", "minimum": 1 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "番剧条目",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string", "enum": ["OK"] },
+                    "subject": { "$ref": "#/components/schemas/Subject" }
+                  },
+                  "required": ["status", "subject"]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "未找到对应的番剧条目",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
     "/resources": {
       "get": {
         "summary": "获取资源列表",
@@ -1126,11 +1168,11 @@
         }
       }
     },
-    "/admin/providers": {
+    "/admin/providers/refresh": {
       "post": {
-        "summary": "获取提供商状态（管理员）",
-        "description": "获取所有提供商的详细状态信息",
-        "operationId": "getProvidersStatus",
+        "summary": "刷新提供商状态（管理员）",
+        "description": "从数据库重新加载当前进程的提供商状态",
+        "operationId": "refreshProviders",
         "tags": ["Admin"],
         "security": [
           {
@@ -1174,7 +1216,7 @@
         }
       }
     },
-    "/admin/resources/{provider}": {
+    "/admin/provider/{provider}/fetch": {
       "post": {
         "summary": "抓取指定提供商的资源（管理员）",
         "description": "从指定提供商抓取最新资源",
@@ -1198,49 +1240,19 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "成功抓取资源",
+          "202": {
+            "description": "任务已入队或该来源已有任务在执行",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "status": {
-                      "type": "string",
-                      "enum": ["OK"]
-                    },
-                    "users": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/User"
-                      }
-                    },
-                    "teams": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/Team"
-                      }
-                    },
-                    "resources": {
-                      "type": "object",
-                      "properties": {
-                        "inserted": {
-                          "type": "array",
-                          "items": {
-                            "type": "integer"
-                          }
-                        },
-                        "duplicated": {
-                          "type": "array",
-                          "items": {
-                            "type": "integer"
-                          }
-                        }
-                      },
-                      "required": ["inserted", "duplicated"]
-                    }
+                    "status": { "type": "string", "enum": ["OK"] },
+                    "mode": { "type": "string", "enum": ["queued", "already_running"] },
+                    "job": { "type": "string", "enum": ["fetch"] },
+                    "provider": { "type": "string" }
                   },
-                  "required": ["status"]
+                  "required": ["status", "mode", "job", "provider"]
                 }
               }
             }
@@ -1258,7 +1270,7 @@
         }
       }
     },
-    "/admin/resources/{provider}/sync": {
+    "/admin/provider/{provider}/sync": {
       "post": {
         "summary": "同步指定提供商的资源（管理员）",
         "description": "同步指定提供商指定页面范围的资源",
@@ -1300,58 +1312,19 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "成功同步资源",
+          "202": {
+            "description": "任务已入队或该来源已有任务在执行",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "status": {
-                      "type": "string",
-                      "enum": ["OK"]
-                    },
-                    "resources": {
-                      "type": "object",
-                      "properties": {
-                        "updated": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "id": {
-                                "type": "integer"
-                              },
-                              "provider": {
-                                "type": "string"
-                              },
-                              "providerId": {
-                                "type": "string"
-                              },
-                              "title": {
-                                "type": "string"
-                              }
-                            },
-                            "required": ["id", "provider", "providerId", "title"]
-                          }
-                        },
-                        "deleted": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "id": {
-                                "type": "integer"
-                              }
-                            },
-                            "required": ["id"]
-                          }
-                        }
-                      },
-                      "required": ["updated", "deleted"]
-                    }
+                    "status": { "type": "string", "enum": ["OK"] },
+                    "mode": { "type": "string", "enum": ["queued", "already_running"] },
+                    "job": { "type": "string", "enum": ["sync"] },
+                    "provider": { "type": "string" }
                   },
-                  "required": ["status"]
+                  "required": ["status", "mode", "job", "provider"]
                 }
               }
             }
@@ -1703,18 +1676,11 @@
           "name": {
             "type": "string"
           },
-          "activedAt": {
-            "type": ["string", "null"],
-            "format": "date-time"
-          },
-          "isArchived": {
-            "type": "boolean"
-          },
           "search": {
             "$ref": "#/components/schemas/SubjectSearch"
           }
         },
-        "required": ["id", "name", "search", "activedAt", "isArchived"]
+        "required": ["id", "name", "search"]
       },
       "Resource": {
         "type": "object",

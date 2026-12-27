@@ -18,6 +18,7 @@ import {
   getCalendars,
   getLatestCalendar,
   getSubjectByIdResult,
+  getSubjectPageResult,
   resolveSubjectByName,
   searchSubjects
 } from './subject.server';
@@ -116,12 +117,16 @@ export function calendarQueryOptions(season?: string) {
 }
 
 const fetchSubjectFn = createServerFn({ method: 'GET' })
-  .validator((subjectId: number) => subjectId)
-  .handler(async ({ data: subjectId }) => {
+  .validator((input: { subjectId: number; checkVisibility?: boolean }) => input)
+  .handler(async ({ data: { subjectId, checkVisibility } }): Promise<SubjectResponse> => {
     try {
-      const result = await getSubjectByIdResult(subjectId);
+      const result = checkVisibility
+        ? await getSubjectPageResult(subjectId)
+        : await getSubjectByIdResult(subjectId);
       if (result.ok) {
-        await setCacheControl(ResponseCacheControl.Subject);
+        await setCacheControl(
+          checkVisibility ? ResponseCacheControl.List : ResponseCacheControl.Subject
+        );
         return result;
       }
 
@@ -139,12 +144,21 @@ const fetchSubjectFn = createServerFn({ method: 'GET' })
     }
   });
 
+/** Search and calendar metadata must never seed the visibility-checked page query. */
+export function subjectPageQueryOptions(subjectId: number) {
+  return queryOptions({
+    queryKey: ['api', 'subject-page', subjectId] as const,
+    queryFn: ({ signal }) => fetchSubjectFn({ data: { subjectId, checkVisibility: true }, signal }),
+    staleTime: ResponseStaleTime.List
+  });
+}
+
 export function subjectQueryOptions(subjectId: number, externalSignal?: AbortSignal) {
   return queryOptions({
     queryKey: ['api', 'subject', subjectId] as const,
     queryFn: ({ signal }) =>
       fetchSubjectFn({
-        data: subjectId,
+        data: { subjectId },
         signal: externalSignal ? AbortSignal.any([signal, externalSignal]) : signal
       }),
     staleTime: ResponseStaleTime.Subject

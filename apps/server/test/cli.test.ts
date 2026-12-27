@@ -21,6 +21,31 @@ vi.mock('../src/system/index.ts', () => ({}));
 
 import { app } from '../src/cli.ts';
 
+describe('manager admin commands', () => {
+  it.for([
+    { args: ['fetch', 'dmhy'], path: '/admin/provider/dmhy/fetch' },
+    { args: ['sync', 'dmhy'], path: '/admin/provider/dmhy/sync' },
+    { args: ['sync', 'dmhy', '--end', '5'], path: '/admin/provider/dmhy/sync?end=5' },
+    { args: ['patch', 'dmhy', '123', '--subject', '200'], path: '/admin/resource/dmhy/123' }
+  ])('calls $path and prints the response', async ({ args, path }, { onTestFinished }) => {
+    const ack = { status: 'OK', mode: 'queued' };
+    const fetch = vi.fn(async () => Response.json(ack));
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.stubGlobal('fetch', fetch);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      log.mockRestore();
+    });
+    const base = 'http://localhost:8080';
+    await app.run(['admin', ...args, '--url', base, '--secret', 'test-secret']);
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      base + path,
+      expect.objectContaining({ method: args[0] === 'patch' ? 'PATCH' : 'POST' })
+    );
+    expect(log).toHaveBeenCalledWith(expect.objectContaining(ack));
+  });
+});
+
 describe('manager CLI argument parsing', () => {
   it.each(['dmhy', 'moe', 'mikan'])(
     'preserves fetch %s defaults and numeric overrides',

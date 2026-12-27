@@ -40,7 +40,7 @@ async function main() {
   const readOnly = action === 'status';
   const hidden = action === 'hide';
   const result = await requestAdminAPI(
-    `/admin/resources/${provider}/${encodeURIComponent(providerId)}`,
+    `/admin/resource/${provider}/${encodeURIComponent(providerId)}`,
     {
       method: readOnly ? 'GET' : 'PATCH',
       body: readOnly ? undefined : JSON.stringify({ isDetailHidden: hidden }),

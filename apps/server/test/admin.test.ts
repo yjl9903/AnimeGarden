@@ -1,5 +1,8 @@
+import { execFile } from 'node:child_process';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
+import { resolve } from 'node:path';
+import { promisify } from 'node:util';
 
 import { serve } from '@hono/node-server';
 import type { Hono } from 'hono';
@@ -18,6 +21,8 @@ const queueSync = vi.fn();
 const getAdminResource = vi.fn();
 const patchResource = vi.fn();
 const getSubject = vi.fn();
+const getAdminSubject = vi.fn();
+const setSubjectHidden = vi.fn();
 const forceRefreshByProviderId = vi.fn();
 let cron: Hono<AppEnv>;
 let server: Hono<AppEnv>;
@@ -35,7 +40,7 @@ beforeAll(async () => {
     options: {},
     modules: {
       providers: { fetchProviders: vi.fn().mockResolvedValue(new Map()) },
-      subjects: { getSubject },
+      subjects: { getSubject, getAdminSubject, setSubjectHidden },
       resources: {
         getAdminResource,
         patchResource,
@@ -72,12 +77,109 @@ afterAll(async () => {
 });
 
 function patch(body: unknown, requestHeaders: HeadersInit = headers) {
-  return server.request('/admin/resources/dmhy/723509', {
+  return server.request('/admin/resource/dmhy/723509', {
     method: 'PATCH',
     headers: requestHeaders,
     body: JSON.stringify(body)
   });
 }
+
+it('removes the former management paths on both services', async () => {
+  for (const [app, prefix] of [
+    [server, '/admin'],
+    [cron, '/internal/cron']
+  ] as const) {
+    for (const [method, suffix] of [
+      ['POST', 'providers'],
+      ['POST', 'resources/dmhy'],
+      ['POST', 'resources/dmhy/sync'],
+      ['GET', 'resources/dmhy/123'],
+      ['PATCH', 'resources/dmhy/123'],
+      ['GET', 'subjects/200'],
+      ['PATCH', 'subjects/200']
+    ]) {
+      const response = await app.request(`${prefix}/${suffix}`, { method, headers });
+      expect(response.status).toBe(404);
+    }
+  }
+  expect(queueFetch).not.toHaveBeenCalled();
+  expect(queueSync).not.toHaveBeenCalled();
+});
+
+describe('admin subject requests over cron HTTP', () => {
+  const path = '/admin/subject/200';
+  const patchPage = (body: unknown) =>
+    server.request(path, { method: 'PATCH', headers, body: JSON.stringify(body) });
+
+  it('manages subject visibility through the admin skill script', async ({ onTestFinished }) => {
+    // Run the actual CLI against both local HTTP hops with a simulated database row.
+    const api = serve({ hostname: '127.0.0.1', port: 0, fetch: server.fetch });
+    onTestFinished(() => new Promise<void>((done) => api.close(() => done())));
+    await once(api, 'listening');
+    const url = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
+    const script = resolve(
+      import.meta.dirname,
+      '../../../.agents/skills/animegarden-admin/scripts/subject-visibility.mjs'
+    );
+    const run = async (action: string, id = '200') => {
+      const { stdout } = await promisify(execFile)(
+        process.execPath,
+        [script, action, id, '--url', url],
+        {
+          env: { ADMIN_SECRET: secret }
+        }
+      );
+      return JSON.parse(stdout);
+    };
+
+    const subject = { id: 200, name: '作品', isHidden: false };
+    getAdminSubject.mockResolvedValueOnce(subject);
+    await expect(run('status')).resolves.toEqual({ status: 'OK', subject });
+    expect(setSubjectHidden).not.toHaveBeenCalled();
+    for (const [action, isHidden, changed] of [
+      ['hide', true, true],
+      ['hide', true, false],
+      ['restore', false, true]
+    ] as const) {
+      const next = { ...subject, isHidden };
+      setSubjectHidden.mockResolvedValueOnce({ subject: next, changed });
+      await expect(run(action)).resolves.toEqual({ status: 'OK', subject: next, changed });
+      expect(setSubjectHidden).toHaveBeenLastCalledWith(200, isHidden);
+    }
+    await expect(run('hide', '1.5')).rejects.toThrow('Bangumi');
+    setSubjectHidden.mockResolvedValueOnce({ subject, changed: false });
+    await expect(run('hide')).rejects.toThrow('状态不符');
+  });
+
+  it('reads, hides and restores the page through authenticated requests', async () => {
+    const subject = { id: 200, name: '作品', isHidden: false };
+    getAdminSubject.mockResolvedValueOnce(subject);
+    const response = await server.request(path, { headers });
+    expect(await response.json()).toEqual({ status: 'OK', subject });
+    expect(getAdminSubject).toHaveBeenCalledWith(200);
+    for (const isHidden of [true, false]) {
+      const next = { ...subject, isHidden };
+      setSubjectHidden.mockResolvedValueOnce({ subject: next, changed: true });
+      const patched = await patchPage({ isHidden });
+      expect(patched.headers.get('Cache-Control')).toBe('no-store');
+      expect(await patched.json()).toEqual({ status: 'OK', subject: next, changed: true });
+      expect(setSubjectHidden).toHaveBeenLastCalledWith(200, isHidden);
+    }
+  });
+
+  it('rejects invalid patches before forwarding and reports unknown subjects', async () => {
+    expect((await server.request(path)).status).toBe(401);
+    for (const id of ['0', '1.5', 'abc', '2147483648']) {
+      expect((await server.request(`/admin/subject/${id}`, { headers })).status).toBe(400);
+    }
+    for (const body of [{}, { isHidden: 'true' }, { isHidden: true, isArchived: true }]) {
+      expect((await patchPage(body)).status).toBe(400);
+    }
+    expect(setSubjectHidden).not.toHaveBeenCalled();
+    expect((await patchPage({ isHidden: true })).status).toBe(404);
+    expect((await server.request(path, { headers })).status).toBe(404);
+  });
+});
 
 describe('admin resource requests over cron HTTP', () => {
   it('forwards a POST body and returns the original HTTP response', async () => {
@@ -100,7 +202,7 @@ describe('admin resource requests over cron HTTP', () => {
   it('returns the cron fetch acknowledgement', async () => {
     const ack = { status: 'OK', job: 'fetch', mode: 'queued', provider: 'dmhy' };
     queueFetch.mockReturnValue(ack);
-    const response = await server.request('/admin/resources/dmhy', {
+    const response = await server.request('/admin/provider/dmhy/fetch', {
       method: 'POST',
       headers
     });
@@ -112,7 +214,7 @@ describe('admin resource requests over cron HTTP', () => {
   it('passes the page range to cron and preserves already_running', async () => {
     const ack = { status: 'OK', job: 'sync', mode: 'already_running', provider: 'moe' };
     queueSync.mockReturnValue(ack);
-    const response = await server.request('/admin/resources/moe/sync?start=3&end=7', {
+    const response = await server.request('/admin/provider/moe/sync?start=3&end=7', {
       method: 'POST',
       headers
     });
@@ -193,7 +295,7 @@ describe('admin resource requests over cron HTTP', () => {
       isDetailHidden: true
     };
     getAdminResource.mockResolvedValue(resource);
-    const path = '/admin/resources/dmhy/723509';
+    const path = '/admin/resource/dmhy/723509';
     expect((await server.request(path)).status).toBe(401);
     const read = await server.request(path, { headers });
     expect(await read.json()).toEqual({ status: 'OK', resource });
@@ -229,10 +331,10 @@ describe('admin resource requests over cron HTTP', () => {
 
   it('returns 404 for unsupported providers before processing the request', async () => {
     for (const [method, path] of [
-      ['POST', '/admin/resources/unknown'],
-      ['POST', '/admin/resources/unknown/sync'],
-      ['GET', '/admin/resources/unknown/123'],
-      ['PATCH', '/admin/resources/unknown/123']
+      ['POST', '/admin/provider/unknown/fetch'],
+      ['POST', '/admin/provider/unknown/sync'],
+      ['GET', '/admin/resource/unknown/123'],
+      ['PATCH', '/admin/resource/unknown/123']
     ]) {
       expect((await server.request(path, { method, headers })).status).toBe(404);
     }
@@ -266,9 +368,9 @@ describe('admin resource requests over cron HTTP', () => {
 
   it('requires authentication on both hops and exposes only the role-specific prefix', async () => {
     expect((await patch({ subjectId: 200 }, {})).status).toBe(401);
-    const path = '/internal/cron/resources/ani';
+    const path = '/internal/cron/provider/ani/fetch';
     expect((await cron.request(path, { method: 'POST' })).status).toBe(401);
-    for (const suffix of ['resources/ani', 'providers']) {
+    for (const suffix of ['provider/ani/fetch', 'providers/refresh']) {
       expect(
         (await server.request(`/internal/cron/${suffix}`, { method: 'POST', headers })).status
       ).toBe(404);
@@ -281,8 +383,8 @@ describe('admin resource requests over cron HTTP', () => {
 
   it('serves provider metadata under the respective management prefixes', async () => {
     for (const [app, path] of [
-      [server, '/admin/providers'],
-      [cron, '/internal/cron/providers']
+      [server, '/admin/providers/refresh'],
+      [cron, '/internal/cron/providers/refresh']
     ] as const) {
       expect((await app.request(path, { method: 'POST' })).status).toBe(401);
       const response = await app.request(path, { method: 'POST', headers });
@@ -296,7 +398,7 @@ describe('admin resource requests over cron HTTP', () => {
     queueFetch.mockImplementationOnce(() => {
       throw new HTTPException(409, { res: Response.json(error, { status: 409 }) });
     });
-    const response = await server.request('/admin/resources/ani', { method: 'POST', headers });
+    const response = await server.request('/admin/provider/ani/fetch', { method: 'POST', headers });
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual(error);
   });
@@ -308,7 +410,7 @@ describe('admin resource requests over cron HTTP', () => {
         res: new Response(body, { status: 429, headers: { 'retry-after': '15' } })
       });
     });
-    const response = await server.request('/admin/resources/ani', { method: 'POST', headers });
+    const response = await server.request('/admin/provider/ani/fetch', { method: 'POST', headers });
     expect(response.status).toBe(429);
     expect(response.headers.get('retry-after')).toBe('15');
     expect(await response.text()).toBe(body);
@@ -318,7 +420,7 @@ describe('admin resource requests over cron HTTP', () => {
     queueFetch.mockImplementationOnce(() => {
       throw new Error('job failed');
     });
-    const response = await server.request('/admin/resources/ani', {
+    const response = await server.request('/admin/provider/ani/fetch', {
       method: 'POST',
       headers
     });

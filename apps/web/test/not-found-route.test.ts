@@ -125,16 +125,9 @@ describe('HTML not-found routes', () => {
     expect(failed).toBeInstanceOf(Error);
   });
 
-  it('uses the shared not-found path for missing Subjects', async () => {
+  it('checks page visibility separately from cached Subject metadata before loading resources', async () => {
     const queryClient = {
-      ensureQueryData: vi.fn(async (options: { queryKey: readonly unknown[] }) => {
-        if (options.queryKey[1] === 'subject') {
-          return { ok: false, code: 'NOT_FOUND', subject: undefined };
-        }
-        if (options.queryKey[1] === 'resources') return { ok: true, resources: [] };
-        if (options.queryKey[1] === 'calendar') return { ok: true, calendar: [] };
-        throw new Error(`Unexpected query: ${options.queryKey.join('/')}`);
-      })
+      query: vi.fn().mockResolvedValue({ ok: false, code: 'NOT_FOUND', subject: undefined })
     };
     const missing = await captureError(() =>
       subjectLoader({
@@ -145,23 +138,24 @@ describe('HTML not-found routes', () => {
     );
 
     expect(isNotFound(missing)).toBe(true);
-    expect(missing).toMatchObject({ data: { kind: 'subject' } });
+    expect(missing).toMatchObject({
+      data: { kind: 'subject' },
+      headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' }
+    });
+    expect(queryClient.query).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        queryKey: ['api', 'subject-page', 999]
+      })
+    );
   });
 
   it('does not convert upstream Subject failures into 404s', async () => {
     const queryClient = {
-      ensureQueryData: vi.fn(async (options: { queryKey: readonly unknown[] }) => {
-        if (options.queryKey[1] === 'subject') {
-          return {
-            ok: false,
-            code: 'SERVER_ERROR',
-            subject: undefined,
-            error: { name: 'Error', message: 'upstream unavailable' }
-          };
-        }
-        if (options.queryKey[1] === 'resources') return { ok: true, resources: [] };
-        if (options.queryKey[1] === 'calendar') return { ok: true, calendar: [] };
-        throw new Error(`Unexpected query: ${options.queryKey.join('/')}`);
+      query: vi.fn().mockResolvedValue({
+        ok: false,
+        code: 'SERVER_ERROR',
+        subject: undefined,
+        error: { name: 'Error', message: 'upstream unavailable' }
       })
     };
     const error = await captureError(() =>
@@ -177,16 +171,16 @@ describe('HTML not-found routes', () => {
   });
 
   it('returns not found for an invalid Subject id without querying the API', async () => {
-    const ensureQueryData = vi.fn();
+    const query = vi.fn();
     const missing = await captureError(() =>
       subjectLoader({
-        context: { queryClient: { ensureQueryData } as unknown as QueryClient },
+        context: { queryClient: { query } as unknown as QueryClient },
         location: { href: 'https://animes.garden/subject/invalid', searchStr: '' },
         params: { subject: 'invalid' }
       })
     );
 
     expect(isNotFound(missing)).toBe(true);
-    expect(ensureQueryData).not.toHaveBeenCalled();
+    expect(query).not.toHaveBeenCalled();
   });
 });

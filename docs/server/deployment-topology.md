@@ -29,14 +29,14 @@ Server 和 Feed 的 `APP_HOST`、`TELEGRAM_CHAT_ID`、`KEEPSHARE_ID` 和 `CRON_U
 `http://cron.process.animegarden-server-production.internal:3000`。cron 监听 `fly-local-6pn`
 私网 IPv6 地址，只有 server 进程组接入 Fly HTTP 入口。
 
-抓取、同步和手动修正经受 Bearer 鉴权的 `/internal/cron/resources/*` 执行。两个 app 需要配置
+抓取、同步、单条资源和条目管理通过带 Bearer 鉴权的 `/internal/cron/*` 执行，详见[管理接口](./architecture-overview.md#管理接口)。两个 app 需要配置
 相同的 `ADMIN_SECRET`（兼容 `SECRET`）。server 直接转发 cron 的业务响应。
 内网连接失败、服务间鉴权失败或 cron 返回 5xx 时，server 返回 503。写请求不自动重试。
 定时任务在 cron 本机执行。资源变更仍通过 Redis 的 `notify-resources` 广播给各读取进程。
 
 本地可用 `cron --host 127.0.0.1 --port 3001` 启动执行器，再用
 `start --port 8080 --cron-url http://127.0.0.1:3001` 启动 server，两者使用相同的管理密钥。
-首次发布涉及 cron、server 和 feed。新旧版本混跑期间，手动资源管理请求可能返回 503。
+管理接口更名不保留旧路径。先部署 cron，再部署 server 和 feed，最后切换管理脚本。新旧版本混跑期间，手动管理请求可能返回 404。
 
 ## 前端发布后的 CDN 缓存清理
 

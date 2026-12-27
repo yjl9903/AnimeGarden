@@ -11,17 +11,17 @@ GET http://0.0.0.0:8080/subjects
 Content-Type: application/json
 
 ### Trigger fetch dmhy resources
-POST http://0.0.0.0:8080/admin/resources/dmhy
+POST http://0.0.0.0:8080/admin/provider/dmhy/fetch
 Authorization: Bearer 123456
 Content-Type: application/json
 
 ### Trigger fetch moe resources
-POST http://0.0.0.0:8080/admin/resources/moe
+POST http://0.0.0.0:8080/admin/provider/moe/fetch
 Authorization: Bearer 123456
 Content-Type: application/json
 
 ### Trigger fetch ani resources
-POST http://0.0.0.0:8080/admin/resources/ani
+POST http://0.0.0.0:8080/admin/provider/ani/fetch
 Authorization: Bearer 123456
 Content-Type: application/json
 

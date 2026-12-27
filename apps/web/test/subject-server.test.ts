@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AnimeGardenError } from '@animegarden/client';
+
+const fetchAPI = vi.hoisted(() => vi.fn());
+vi.mock('@animegarden/client', async (original) => ({
+  ...(await original<typeof import('@animegarden/client')>()),
+  fetchAPI
+}));
+
 const { fetchSubject, fetchCalendar, fetchCalendars, fetchSubjects } = vi.hoisted(() => ({
   fetchSubject: vi.fn(),
   fetchCalendar: vi.fn(),
@@ -45,10 +53,79 @@ async function* subjects(values: any[]) {
 describe('subject.server BGM client', () => {
   beforeEach(() => {
     vi.resetModules();
+    fetchAPI.mockReset();
     fetchSubject.mockReset();
     fetchCalendar.mockReset();
     fetchCalendars.mockReset();
     fetchSubjects.mockReset();
+  });
+
+  it('checks page visibility independently of cached metadata and restores the page', async () => {
+    const { getSubjectById, getSubjectPageResult } = await import('../src/query/subject.server');
+    fetchSubject.mockResolvedValue({ subject: subject() });
+    const metadata = await getSubjectById(1);
+    fetchAPI
+      .mockResolvedValueOnce({
+        status: 'OK',
+        subject: { id: 1, isHidden: true }
+      })
+      .mockResolvedValueOnce({
+        status: 'OK',
+        subject: { id: 1, isHidden: false }
+      });
+    await expect(getSubjectPageResult(1)).resolves.toEqual({
+      ok: false,
+      code: 'NOT_FOUND',
+      subject: undefined
+    });
+    expect(fetchAPI).toHaveBeenCalledWith('subject/1?internal=true', undefined, expect.any(Object));
+    await expect(getSubjectById(1)).resolves.toEqual(metadata);
+    await expect(getSubjectPageResult(1)).resolves.toEqual({ ok: true, subject: metadata });
+    expect(fetchSubject).toHaveBeenCalledOnce();
+  });
+
+  it('uses bgmx display data for both unsynced and visible local subjects', async () => {
+    const { getSubjectPageResult } = await import('../src/query/subject.server');
+    fetchAPI
+      .mockRejectedValueOnce(
+        new AnimeGardenError('missing', {
+          response: new Response(null, { status: 404 }),
+          body: { code: 'SUBJECT_NOT_FOUND' }
+        })
+      )
+      .mockResolvedValueOnce({
+        status: 'OK',
+        subject: { id: 2, name: '本地名称', search: { include: ['本地名称'] }, isHidden: false }
+      });
+    fetchSubject.mockImplementation(async (id) => ({ subject: subject(id) }));
+    for (const id of [1, 2]) {
+      await expect(getSubjectPageResult(id)).resolves.toMatchObject({
+        ok: true,
+        subject: { id, title: subject(id).title }
+      });
+    }
+    expect(fetchSubject).toHaveBeenCalledTimes(2);
+  });
+
+  it('skips bgmx when a page is hidden', async () => {
+    const { getSubjectPageResult } = await import('../src/query/subject.server');
+    fetchAPI.mockResolvedValueOnce({ status: 'OK', subject: { id: 1, isHidden: true } });
+    await expect(getSubjectPageResult(1)).resolves.toMatchObject({ ok: false, code: 'NOT_FOUND' });
+    expect(fetchSubject).not.toHaveBeenCalled();
+  });
+
+  it('propagates internal query failures without publishing the page or reporting it missing', async () => {
+    const { getSubjectPageResult } = await import('../src/query/subject.server');
+    fetchAPI
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(
+        new AnimeGardenError('unknown route', { response: new Response(null, { status: 404 }) })
+      )
+      .mockResolvedValueOnce({ status: 'OK', subject: { id: 1 } });
+    await expect(getSubjectPageResult(1)).rejects.toThrow('offline');
+    await expect(getSubjectPageResult(1)).rejects.toThrow('unknown route');
+    await expect(getSubjectPageResult(1)).rejects.toThrow('Invalid internal subject');
+    expect(fetchSubject).not.toHaveBeenCalled();
   });
 
   it('transforms bgmx subjects with display_title and minimal fields', async () => {

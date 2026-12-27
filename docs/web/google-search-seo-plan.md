@@ -5,6 +5,10 @@
 
 本文只记录 Anime Garden 当前已经生效的 SEO 行为、页面配置和仍待处理的问题，不描述未采用的方案。
 
+## 条目页
+
+`/subject/:id` 的 HTML 和 Markdown 先通过 `GET /subject/:id?internal=true` 检查[条目页可见性](../server/subject-data-source.md#条目页可见性)，再从 `bgm.animes.garden` 获取展示资料。隐藏时返回与不存在条目相同的 404，带 `Cache-Control: no-store` 和 `X-Robots-Tag: noindex`。站内导航使用独立的页面查询缓存，避免复用搜索预填的条目资料绕过检查。`/sitemap-subjects.xml` 排除隐藏条目，保留其他已归档条目。
+
 ## 单条资源的详情页
 
 详情页默认开放。管理员按来源与来源 ID 关闭或恢复单条记录。隐藏时，HTML、Markdown 和站内导航返回通用 404，HTML 使用 noindex，Markdown 使用 `X-Robots-Tag: noindex`。同一个 DMHY 数字 ID 的长短链接共用状态。列表保留资源及播放、下载操作。
@@ -38,8 +42,7 @@
 - 补齐 favicon、Apple Touch Icon 和 Web App Manifest。
 - Sitemap 移除重定向入口 `/anime`，并使用标准 URL API 编码筛选参数。
 - 未匹配路径和不存在的 Detail、Collection、Subject、动画季度统一返回真实 HTTP `404`，不再跳转首页。
-- Subject 只有在 Bangumi API 明确返回 `404` 且本地 fallback 也不存在时才返回 `404`；数据库、网络或
-  上游临时故障返回 `5xx`，避免搜索引擎将暂时不可用误判为永久删除。
+- Subject ID 无效、页面已隐藏或 bgmx 明确返回 `404` 时返回 `404`。可见性查询失败或资料加载失败且无可用缓存时返回 `5xx`。
 - HTML 404 页面统一使用 `页面不存在 | Anime Garden`，设置 robots meta `noindex,follow` 和响应头 `X-Robots-Tag: noindex`，且不输出 description、
   canonical、社交卡片和 JSON-LD；Markdown 对应页面继续返回独立的 404 文本。
 
@@ -207,7 +210,7 @@ Sitemap Index：`https://animes.garden/sitemap-index.xml`。
 - 固定资源类型和 preset 筛选页。
 - 字幕组筛选页。
 - 动画季度周历页。
-- Subject 页面。
+- 未隐藏的 Subject 页面。
 - 按月份拆分的资源详情页。
 - API 文档。
 - Skills / MCP 使用引导页（`/skills`，收录于 `sitemap-0.xml`）。
@@ -327,7 +330,7 @@ Anime Garden 动画 BT 资源聚合列表，支持按作品、字幕组、发布
 | ------------------------------- | ---------------------------------------- | ------------------------ | ------------------------------------------------------------- | -------------------- | -------------- |
 | `/`                             | 可索引                                   | 允许                     | `WebSite`、`Organization`                                     | 默认分享图           | 是             |
 | `/calendar/:season`             | 可索引                                   | 允许                     | 无                                                            | 默认分享图           | 是             |
-| `/subject/:id`                  | 可索引；不存在时返回 `404`               | 允许                     | `WebPage`、`TVSeries` 或 `CreativeWork`、可选 `ImageObject`   | 作品海报可用时输出   | 是             |
+| `/subject/:id`                  | 可索引，隐藏或不存在时返回 `404`         | 允许                     | `WebPage`、`TVSeries` 或 `CreativeWork`、可选 `ImageObject`   | 作品海报可用时输出   | 仅未隐藏条目   |
 | `/detail/:provider/:providerId` | 可索引；不存在时返回 `404`               | 允许                     | 可靠分集有 `WebPage`、`TVEpisode`；满足字段时有 `VideoObject` | 详情封面或作品海报   | 是，按月份分片 |
 | `/resources/:page`              | 仅无筛选、稳定单条件和单一名称搜索可索引 | 允许                     | 无                                                            | 默认分享图           | 仅固定筛选入口 |
 | `/docs/api`                     | 可索引                                   | 允许                     | 无                                                            | 默认分享图           | 是             |

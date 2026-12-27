@@ -36,7 +36,8 @@ export const defineSitemapsRoutes = defineHandler((sys, app) => {
     .get('/sitemaps/subjects', async (c) => {
       return c.json({
         status: 'OK',
-        subjects: [...sys.modules.subjects.subjects]
+        subjects: sys.modules.subjects.subjects
+          .filter((sub) => !sub.isHidden)
           .sort(compareSubjectsByActivedAt)
           .map((sub) => ({ id: sub.id, activedAt: sub.activedAt, isArchived: sub.isArchived }))
       });

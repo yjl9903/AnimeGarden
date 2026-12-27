@@ -19,7 +19,9 @@ export const subjects = pgTable(
     // Nullable until the first successful dynamic synchronization after migration.
     metadata: json('metadata').$type<SubjectMetadata>(),
     activedAt: timestamp('actived_at', { withTimezone: true }),
-    isArchived: boolean('is_archived').notNull().default(true)
+    isArchived: boolean('is_archived').notNull().default(true),
+    // Only controls the Web subject page and its sitemap entry.
+    isHidden: boolean('is_hidden').notNull().default(false)
   },
   (_t) => {
     return [];

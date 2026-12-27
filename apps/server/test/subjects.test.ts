@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
+import { Hono } from 'hono';
 
 const { fetchCalendar, fetchSubjects, fetchSubject } = vi.hoisted(() => ({
   fetchSubject: vi.fn(),
@@ -14,7 +15,10 @@ vi.mock('bgmx', () => ({
 }));
 
 import { SubjectsModule } from '../src/subjects';
-import { compareSubjectsByActivedAt } from '../src/server/routes/sitemaps';
+import { compareSubjectsByActivedAt, defineSitemapsRoutes } from '../src/server/routes/sitemaps';
+import { defineSubjectsRoutes } from '../src/server/routes/subjects';
+import type { AppEnv } from '../src/server/utils/hono';
+import type { System } from '../src/system';
 import { updateCalendar } from '../src/subjects/bgmd';
 import { buildSubjectSearchSql, matchesSubjectSearch } from '../src/subjects/filter';
 
@@ -456,6 +460,78 @@ describe('Subject search matching', () => {
     expect(query.params).toEqual(['%100\\%%', '%sac\\_2045%', '%a\\\\b%', '%50\\%\\_off%']);
     expect(matchesSubjectSearch(specialSearch, '作品 100% 完整版', new Date())).toBe(true);
     expect(matchesSubjectSearch(specialSearch, '作品 1000 完整版', new Date())).toBe(false);
+  });
+});
+
+describe('Subject page visibility', () => {
+  it('filters only hidden sitemap entries and preserves public subjects and archived pages', async () => {
+    const active = { id: 1, name: '作品', search: { include: ['作品'] } };
+    const archived = { id: 2, name: '旧作', search: { include: ['旧作'] } };
+    const activeRow = { ...active, isArchived: false, activedAt: null };
+    const archivedRow = { ...archived, isArchived: true, activedAt: null };
+    const sitemapEntry = { id: 2, isArchived: true, activedAt: null };
+    const db = subjectDatabase([
+      { ...activeRow, isHidden: true, metadata: {} },
+      { ...archivedRow, isHidden: false },
+      { ...archivedRow, id: 3, isHidden: true }
+    ]);
+    const subjects = new SubjectsModule(
+      { database: db.database } as unknown as System,
+      SubjectsModule.name
+    );
+    await subjects.fetchSubjects();
+    const sys = { modules: { subjects } } as unknown as System;
+    const app = new Hono<AppEnv>();
+    defineSubjectsRoutes(sys, app);
+    defineSitemapsRoutes(sys, app);
+    const read = async (path: string) => (await app.request(path)).json();
+    expect(await read('/subjects')).toEqual({ status: 'OK', subjects: [active] });
+    expect(await read('/sitemaps/subjects')).toEqual({ status: 'OK', subjects: [sitemapEntry] });
+    for (const query of ['', '?internal=false']) {
+      expect(await read('/subject/1' + query)).toEqual({ status: 'OK', subject: active });
+    }
+    expect(await read('/subject/1?internal=true')).toEqual({
+      status: 'OK',
+      subject: { ...active, isHidden: true }
+    });
+    expect(await read('/subject/2')).toEqual({ status: 'OK', subject: archived });
+    expect(await read('/subject/3?internal=YES')).toMatchObject({ subject: { isHidden: true } });
+    const missing = await app.request('/subject/999?internal=true');
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toMatchObject({ status: 'ERROR', code: 'SUBJECT_NOT_FOUND' });
+
+    db.commit([
+      { ...activeRow, isHidden: false },
+      { ...archivedRow, isHidden: false }
+    ]);
+    await subjects.fetchSubjects();
+    expect(await read('/subject/1?internal=true')).toEqual({
+      status: 'OK',
+      subject: { ...active, isHidden: false }
+    });
+    expect(await read('/sitemaps/subjects')).toMatchObject({ subjects: [sitemapEntry, { id: 1 }] });
+  });
+
+  it('notifies readers only when a page setting changes', async () => {
+    const subject = { id: 1, name: '作品', isHidden: true };
+    const returning = vi.fn().mockResolvedValueOnce([subject]).mockResolvedValue([]);
+    const set = vi.fn(() => ({ where: () => ({ returning }) }));
+    const notifyRefreshedResources = vi.fn();
+    const mod = new SubjectsModule(
+      {
+        database: { update: () => ({ set }) },
+        notifyRefreshedResources
+      } as unknown as System,
+      SubjectsModule.name
+    );
+    vi.spyOn(mod, 'getAdminSubject').mockResolvedValueOnce(subject).mockResolvedValue(undefined);
+    expect(await mod.setSubjectHidden(1, true)).toEqual({ changed: true, subject });
+    expect(set).toHaveBeenCalledWith({ isHidden: true });
+    expect(await mod.setSubjectHidden(1, true)).toEqual({ changed: false, subject });
+    expect(await mod.setSubjectHidden(999, false)).toBeUndefined();
+    expect(notifyRefreshedResources).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ subjects: true })
+    );
   });
 });
 

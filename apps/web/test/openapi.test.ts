@@ -24,6 +24,15 @@ describe('openapi discovery', () => {
     expect(spec.tags.map((tag: any) => tag.name)).not.toContain('Sitemap');
     expect(spec.paths['/detail/{provider}/{id}'].get.responses['404']).toBeDefined();
     expect(spec.paths['/collection/{hash}'].get.responses['404']).toBeDefined();
+    const subject = spec.paths['/subject/{id}'].get;
+    expect(subject.responses['404']).toBeDefined();
+    expect(subject.parameters.map((param: any) => param.name)).toEqual(['id']);
+    expect(subject.responses['200'].content['application/json'].schema.properties.subject).toEqual({
+      $ref: '#/components/schemas/Subject'
+    });
+    const fields = ['id', 'name', 'search'];
+    expect(Object.keys(spec.components.schemas.Subject.properties)).toEqual(fields);
+    expect(spec.components.schemas.Subject.required).toEqual(fields);
 
     const status = spec.paths['/'].get.responses['200'].content['application/json'].schema;
     expect(status.required).toEqual(['status', 'timestamp', 'providers', 'links']);

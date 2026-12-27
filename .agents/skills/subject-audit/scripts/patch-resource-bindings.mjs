@@ -299,7 +299,7 @@ async function applyPlans(plans, options) {
     for (const plan of plans) {
       try {
         const response = await requestAdminAPI(
-          `/admin/resources/${plan.provider}/${encodeURIComponent(plan.providerId)}`,
+          `/admin/resource/${plan.provider}/${encodeURIComponent(plan.providerId)}`,
           {
             method: 'PATCH',
             body: JSON.stringify({ subjectId: plan.targetSubjectId })

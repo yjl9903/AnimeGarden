@@ -5,7 +5,7 @@ import Page from '~/pages/subject.$subject.($page)/route';
 import { buildSubjectPageHead } from '~/pages/subject.$subject.($page)/seo';
 import NotFoundPage, { buildNotFoundPageHeaders, throwNotFoundPage } from '~/pages/not-found/route';
 import { buildNotFoundPageHead } from '~/pages/not-found/seo';
-import { calendarQueryOptions, resourcesQueryOptions, subjectQueryOptions } from '~/query';
+import { calendarQueryOptions, resourcesQueryOptions, subjectPageQueryOptions } from '~/query';
 import { getTrackingError, serializeError } from '~/utils';
 import { ResponseCacheControl, setCacheControl, setErrorResponse } from '~/utils/response';
 import { groupResourcesByFansub } from '~/pages/subject.$subject.($page)/utils';
@@ -38,13 +38,8 @@ export const loader = async ({
     throwNotFoundPage('subject');
   }
 
-  const resourceFilter = getSubjectResourcesFilter(subjectId);
-  const [subjectResp, resourcesResp] = await Promise.all([
-    context.queryClient.ensureQueryData(subjectQueryOptions(subjectId)),
-    context.queryClient.ensureQueryData(resourcesQueryOptions(resourceFilter)),
-    context.queryClient.ensureQueryData(calendarQueryOptions())
-  ]);
-
+  // Keep the resource list out of the dehydrated state of a hidden page.
+  const subjectResp = await context.queryClient.query(subjectPageQueryOptions(subjectId));
   if (!subjectResp.ok) {
     if (subjectResp.code !== 'NOT_FOUND') {
       throw new Error(subjectResp.error.message);
@@ -53,6 +48,13 @@ export const loader = async ({
   }
   const subject = subjectResp.subject;
 
+  const [resourcesResp] = await Promise.all([
+    context.queryClient.query({
+      ...resourcesQueryOptions(getSubjectResourcesFilter(subjectId)),
+      staleTime: 'static'
+    }),
+    context.queryClient.query({ ...calendarQueryOptions(), staleTime: 'static' })
+  ]);
   const { ok, resources, pagination, filter, timestamp, error } = resourcesResp;
 
   if (error) {
@@ -80,10 +82,10 @@ export const loader = async ({
 export const Route = createFileRoute('/subject/$subject')({
   loader,
   head: ({ loaderData, params, match }) =>
-    loaderData?.subject
-      ? buildSubjectPageHead(loaderData.subject, loaderData.filter, params.subject!)
-      : isNotFound(match.error)
-        ? buildNotFoundPageHead()
+    isNotFound(match.error)
+      ? buildNotFoundPageHead()
+      : loaderData?.subject
+        ? buildSubjectPageHead(loaderData.subject, loaderData.filter, params.subject!)
         : {},
   headers: ({ match }) => buildNotFoundPageHeaders(match.error),
   notFoundComponent: NotFoundPage,
@@ -94,7 +96,6 @@ function SubjectRoute() {
   const location = useLocation();
   const loaderData = Route.useLoaderData();
   const params = Route.useParams();
-  const { data: subjectData } = useSuspenseQuery(subjectQueryOptions(loaderData.subjectId));
   const { data: resourcesData } = useSuspenseQuery(
     resourcesQueryOptions(getSubjectResourcesFilter(loaderData.subjectId))
   );
@@ -102,7 +103,7 @@ function SubjectRoute() {
     ...loaderData,
     ...resourcesData,
     subjectId: loaderData.subjectId,
-    subject: subjectData.subject,
+    subject: loaderData.subject,
     resources: groupResourcesByFansub(resourcesData.resources),
     error: serializeError(resourcesData.error)
   };

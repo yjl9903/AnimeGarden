@@ -1,6 +1,9 @@
 import { fetchCalendar, fetchCalendars, fetchSubject, fetchSubjects } from 'bgmx/client';
 
+import { AnimeGardenError, fetchAPI } from '@animegarden/client';
 import { getHTTPStatus, transformBgmSubject } from '@animegarden/shared';
+
+import { WEB_SERVER_URL } from '~build/env';
 
 import type { WebBgmSubject } from '~/utils/subject';
 
@@ -73,6 +76,40 @@ function getCached<T>(
   }
 
   return entry.value;
+}
+
+/** Check local visibility before loading display data through the existing bgmx cache. */
+export async function getSubjectPageResult(subjectId: number): Promise<SubjectLookupResult> {
+  if (!Number.isSafeInteger(subjectId) || subjectId <= 0) {
+    return { ok: false, code: 'NOT_FOUND', subject: undefined };
+  }
+
+  try {
+    const { status, subject } = await fetchAPI<{
+      status: string;
+      subject: { id: number; isHidden: boolean };
+    }>(`subject/${subjectId}?internal=true`, undefined, {
+      baseURL: WEB_SERVER_URL,
+      timeout: 10_000
+    });
+    if (status !== 'OK' || subject?.id !== subjectId || typeof subject.isHidden !== 'boolean') {
+      throw new Error('Invalid internal subject response');
+    }
+    if (subject.isHidden) return { ok: false, code: 'NOT_FOUND', subject: undefined };
+  } catch (error) {
+    // Only an explicit local miss permits a bgmx lookup without a visibility flag.
+    if (!(
+      error instanceof AnimeGardenError &&
+      error.status === 404 &&
+      typeof error.body === 'object' &&
+      error.body !== null &&
+      'code' in error.body &&
+      error.body.code === 'SUBJECT_NOT_FOUND'
+    )) {
+      throw error;
+    }
+  }
+  return getSubjectByIdResult(subjectId);
 }
 
 /** Loads a Subject while preserving the difference between absence and upstream failure. */

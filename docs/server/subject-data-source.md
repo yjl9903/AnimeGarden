@@ -21,7 +21,7 @@ cron 的 `updateCalendar()` 拉取完整 subjects 列表，用 `calendar + web` 
 | --- | --- | --- |
 | TG / RSS | `getSubjectMetadata(id)` 直接读数据库，包含归档条目；metadata 缺失时动态查询单条资料，不回写数据库 | 数据库及上游异常向上传播；单条接口明确返回 404 时视为缺失 |
 | 资源绑定、`/subjects`、sitemap | 启动时加载数据库快照，收到 `subjects: true` 通知时刷新；每 10 分钟轮询兜底 | 重载失败保留旧快照，后续轮询重试；漏通知延迟约为一个周期加查询时间 |
-| Web 详情、搜索、季度表及目录 | 直接查询同一动态服务；进程 LRU 缓存最多 1024 项，有效期 1 小时 | 临时故障使用最近成功响应，60 秒后重试；无旧数据则抛错，明确的 404 不回退旧数据；重启或淘汰后缓存丢失 |
+| Web 条目页、资源详情、搜索、季度表及目录 | 展示资料直接查询 `bgm.animes.garden`，进程 LRU 缓存最多 1024 项，有效期 1 小时 | 临时故障使用最近成功响应，60 秒后重试；无旧数据则抛错，明确的 404 不回退旧数据；重启或淘汰后缓存丢失 |
 
 数据库快照重载串行执行，避免旧查询覆盖新结果。正常更新依靠通知，轮询用于补偿 Redis 离线或漏通知。
 
@@ -36,6 +36,23 @@ cron 的 `updateCalendar()` 拉取完整 subjects 列表，用 `calendar + web` 
 
 不要用 `import subjects` 代替 calendar 同步：该维护命令会先清空资源绑定再全量重导。
 回滚旧应用时保留新增字段和已填充资料。
+
+## 条目页可见性
+
+先执行 `0012_subject_visibility.sql`，再依次部署 Cron、Server 和 Web。`subjects.is_hidden` 默认是 `false`，已有条目全部保持可见。资料同步和归档保留管理员设置。
+
+管理接口沿用资源管理的 Bearer 鉴权，Server 转发给 Cron，按 Bangumi ID 直接读写数据库。
+
+- `GET /admin/subject/:id` 返回 `subject`，包含 `id`、`name` 和 `isHidden`。
+- `PATCH /admin/subject/:id` 接受 `{"isHidden":true}` 隐藏条目页，或 `{"isHidden":false}` 恢复。返回更新后的 `subject` 和 `changed`。重复设置返回 `changed: false`。参数非法返回 400，本地没有该条目返回 404。
+
+`GET /subjects` 和 `GET /subject/:id` 默认只返回条目的 `id`、`name` 和 `search`。单条查询可读取已归档条目，带 `internal=true` 时只额外返回 `isHidden`，响应使用 `no-store`。该参数只控制返回字段，不提供鉴权。
+
+Web 条目页先检查 `isHidden`。已隐藏时直接返回 404。可见或本地明确返回 404 和 `SUBJECT_NOT_FOUND` 时，展示资料沿用 bgmx 单条查询和缓存。其他内部查询错误返回 5xx。
+
+实际变更会广播 `subjects: true`。Server 的单条查询和 `GET /sitemaps/subjects` 共用同一份快照，漏通知时由 10 分钟轮询刷新。成功的条目页响应允许浏览器缓存 30 秒、共享缓存 60 秒，客户端页面查询缓存 60 秒。
+
+隐藏只影响条目页和对应的 sitemap 链接。公开 `/subjects` 保留隐藏的活跃条目并省略 `isHidden`。搜索、周历、资源绑定、资源详情页、RSS 和 Telegram 不受影响。
 
 ## 漏推补偿
 

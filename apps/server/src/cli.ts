@@ -123,7 +123,7 @@ for (const provider of SupportProviders) {
     .option('--url <url>', 'API Base URL')
     .action(async (options) => {
       const resp = await requestAdminAPI(
-        `/admin/resources/${provider}`,
+        `/admin/provider/${provider}/fetch`,
         { method: 'POST' },
         options
       );
@@ -138,12 +138,16 @@ for (const provider of SupportProviders) {
     .option('--start <page>', 'Start page')
     .option('--end <page>', 'End page')
     .action(async (options) => {
-      const resp = await requestAdminAPI<{ resources: unknown }>(
-        `/admin/resources/${provider}/sync?start=${options.start}&end=${options.end}`,
+      // Omit absent bounds so the server applies its default page range.
+      const range = new URLSearchParams();
+      if (options.start !== undefined) range.set('start', options.start);
+      if (options.end !== undefined) range.set('end', options.end);
+      const resp = await requestAdminAPI(
+        `/admin/provider/${provider}/sync${range.size ? `?${range}` : ''}`,
         { method: 'POST' },
         options
       );
-      console.log(resp.resources);
+      console.log(resp);
     });
 }
 
@@ -159,7 +163,7 @@ app
   .action(async (provider, providerId, options) => {
     const resource = parseAdminPatchArguments(provider, providerId, options);
     const resp = await requestAdminAPI(
-      `/admin/resources/${resource.provider}/${encodeURIComponent(resource.providerId)}`,
+      `/admin/resource/${resource.provider}/${encodeURIComponent(resource.providerId)}`,
       {
         method: 'PATCH',
         body: JSON.stringify(resource.patch)

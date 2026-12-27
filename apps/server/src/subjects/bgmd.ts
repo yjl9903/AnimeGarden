@@ -66,17 +66,7 @@ export async function updateCalendar(mod: SubjectsModule) {
     if (shouldIndex.has(subject.id)) {
       // Automatic calendar sync only fills unbound resources. Narrower search conditions never
       // detach or reassign an existing subject id; that requires explicit manual maintenance.
-      const result = await mod.indexSubject(
-        {
-          id: subject.id,
-          name: subject.name,
-          search: subject.search,
-          activedAt: subject.activedAt ?? null,
-          metadata: subject.metadata ?? null,
-          isArchived: false
-        },
-        { overwrite: false }
-      );
+      const result = await mod.indexSubject(subject, { overwrite: false });
       matchedResourceIds.push(...result.matched.map((resource) => resource.id));
     }
   }

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AnimeGardenError, fetchResources, fetchResourceDetail } from '@animegarden/client';
 
 import { handleMarkdownRequest } from '../src/markdown/index.server';
+import { getSubjectPageResult } from '../src/query/subject.server';
 
 const resource = {
   id: 1,
@@ -115,7 +116,7 @@ vi.mock('../src/query/subject.server', () => ({
     poster: 'https://example.com/poster.jpg',
     search: { include: ['Subject Title'] }
   })),
-  getSubjectByIdResult: vi.fn(async () => ({
+  getSubjectPageResult: vi.fn(async () => ({
     ok: true,
     subject: {
       id: 100,
@@ -151,6 +152,20 @@ function expectMinimalSeoFrontmatter(body: string) {
 describe('markdown responses', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('returns a noindex 404 without fetching resources for a hidden subject', async () => {
+    vi.mocked(getSubjectPageResult).mockResolvedValueOnce({
+      ok: false,
+      code: 'NOT_FOUND',
+      subject: undefined
+    });
+    const response = await handleMarkdownRequest(new Request('https://animes.garden/subject/100'));
+    expect(response.status).toBe(404);
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    expect(response.headers.get('X-Robots-Tag')).toBe('noindex');
+    expect(await response.text()).not.toContain('Subject Title');
+    expect(fetchResources).not.toHaveBeenCalled();
   });
 
   it.each(['/skills', '/skills/'])(

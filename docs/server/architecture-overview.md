@@ -48,7 +48,7 @@ CORS 允许任意来源（`Access-Control-Allow-Origin: *`），并通过
 
 `/sitemaps/*` 是供 Web 生成站点地图使用的内部契约，不列入公开 `/openapi.json` 或 Swagger 页面。源定义保留在 `apps/web/src/pages/docs.api/spec.json`，由 `getPublicOpenApiSpec()` 过滤后对外发布。
 
-- `GET /sitemaps/subjects` 返回全部条目的 `id`、`activedAt`、`isArchived`，包含已归档条目。
+- `GET /sitemaps/subjects` 返回未隐藏条目的 `id`、`activedAt`、`isArchived`，包含已归档条目。与 Web 共用[条目页可见性](./subject-data-source.md#条目页可见性)设置。
 - `GET /sitemaps/{year}/{month}` 按上海时区的资源发布时间查询月份，排除已删除和重复资源，返回 `count` 及资源的 `id`、`provider`、`providerId`、`fetchedAt`。支持 2020 年至当前年月；数字参数越界或查询失败时返回 HTTP 200、`status: ERROR` 和空 `resources`，不含 `count`。非数字路径不匹配路由。
 
 `makeServer()` 额外注册 `/mcp`，并将 `/.well-known/mcp/server-card.json` 重定向到 Web 站点；注册资源管理路由时，普通 server 使用 `src/server/routes/admin/cron-client.ts` 通过 `CRON_URL` 转发请求，`makeExecutor()` 为 cron 挂载内网路由并使用本地任务实现，并由 `Executor.start()` 注册每 5 分钟 fetch、每小时 sync 的 cron job。
@@ -56,6 +56,22 @@ CORS 允许任意来源（`Access-Control-Allow-Origin: *`），并通过
 `/mcp` 使用无状态 Streamable HTTP：每个请求创建独立的 server/transport，POST 保留 SSE 响应，在流结束、取消或出错后关闭 transport 并记录完成日志；通知和 HTTP 错误在响应生成后清理。不签发 session id；GET 独立 SSE、DELETE 等非 POST 请求返回 405（`Allow: POST`），OPTIONS 仍由全局 CORS 处理。
 
 传输层 `HTTPException` 保留状态码、响应体和响应头，未知异常返回脱敏 500。完成日志记录 HTTP 方法、状态码、异常状态码、request id、UA 和耗时。HTTP 失败应按状态码统计；HTTP 200 中的 MCP `isError` / JSON-RPC 错误属于另一类失败，不能计为 HTTP 500。
+
+## 管理接口
+
+Server 和 Feed 使用 `/admin` 前缀，Cron 使用 `/internal/cron` 前缀。两端共用下表中的 HTTP 方法和路径后缀，均校验 Bearer 凭据。单条对象用单数，集合用复数，任务写明动作。旧路径已移除。
+
+| 方法 | 路径后缀 | 用途 |
+| --- | --- | --- |
+| POST | `/providers/refresh` | 从数据库刷新当前进程的来源状态并返回全部来源 |
+| POST | `/provider/:provider/fetch` | 抓取最新资源 |
+| POST | `/provider/:provider/sync` | 同步指定页，查询参数 `start` 和 `end` 默认分别为 1 和 10 |
+| GET | `/resource/:provider/:id` | 按来源和来源 ID 读取单条资源管理状态 |
+| PATCH | `/resource/:provider/:id` | [修改资源绑定、详情页可见性或强刷正文](./resources-write-flow.md#web-详情页管理) |
+| GET | `/subject/:id` | 按 Bangumi ID 读取条目管理状态 |
+| PATCH | `/subject/:id` | [隐藏或恢复条目页](./subject-data-source.md#条目页可见性) |
+
+除 `/providers/refresh` 在收到请求的进程执行外，Server 和 Feed 将其余操作转交 Cron。例如 `PATCH /admin/subject/123` 转发到 `PATCH /internal/cron/subject/123`。抓取和同步返回 HTTP 202，响应中的 `mode` 为 `queued` 或 `already_running`。管理接口不列入公开 OpenAPI。
 
 ## 代码逻辑分类
 

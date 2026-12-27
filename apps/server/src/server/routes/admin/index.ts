@@ -9,40 +9,74 @@ import type { System } from '../../../system/index.ts';
 
 import { patchResource, type ResourcesJobCoordinator } from '../../../resources/jobs.ts';
 
-import { createCronResourceClient, type ResourceAdminOperations } from './cron-client.ts';
+import { createCronAdminClient, type AdminOperations } from './cron-client.ts';
 
-/** Mount the authenticated resource routes for forwarding on server and execution on cron. */
+/** Mount the authenticated admin routes for forwarding on server and execution on cron. */
 export function defineAdminRoutes(sys: System, app: Hono<AppEnv>, jobs?: ResourcesJobCoordinator) {
-  const headers = { 'Cache-Control': 'no-store' };
-  const operations: ResourceAdminOperations = jobs
+  const operations: AdminOperations = jobs
     ? {
+        getSubject: async (id) => {
+          const subject = await sys.modules.subjects.getAdminSubject(id);
+          if (!subject) {
+            return Response.json(
+              { status: 'ERROR', code: 'SUBJECT_NOT_FOUND' },
+              { status: 404, headers: { 'Cache-Control': 'no-store' } }
+            );
+          }
+          return Response.json(
+            { status: 'OK', subject },
+            { headers: { 'Cache-Control': 'no-store' } }
+          );
+        },
+
+        patchSubject: async (id, isHidden) => {
+          const result = await sys.modules.subjects.setSubjectHidden(id, isHidden);
+          if (!result) {
+            return Response.json(
+              { status: 'ERROR', code: 'SUBJECT_NOT_FOUND' },
+              { status: 404, headers: { 'Cache-Control': 'no-store' } }
+            );
+          }
+          return Response.json(
+            { status: 'OK', ...result },
+            { headers: { 'Cache-Control': 'no-store' } }
+          );
+        },
+
         fetch: (provider) => Response.json(jobs.queueFetch(provider), { status: 202 }),
 
         sync: (provider, range) => Response.json(jobs.queueSync(provider, range), { status: 202 }),
 
         get: async (provider, providerId) => {
           const resource = await sys.modules.resources.getAdminResource(provider, providerId);
-          return resource
-            ? Response.json({ status: 'OK', resource }, { headers })
-            : Response.json(
-                { status: 'ERROR', code: 'RESOURCE_NOT_FOUND' },
-                { status: 404, headers }
-              );
+          if (!resource) {
+            return Response.json(
+              { status: 'ERROR', code: 'RESOURCE_NOT_FOUND' },
+              { status: 404, headers: { 'Cache-Control': 'no-store' } }
+            );
+          }
+          return Response.json(
+            { status: 'OK', resource },
+            { headers: { 'Cache-Control': 'no-store' } }
+          );
         },
 
         patch: async (request) => {
           const result = await patchResource(sys, request);
 
-          return Response.json(result, { status: result.status === 'ERROR' ? 404 : 200, headers });
+          return Response.json(result, {
+            status: result.status === 'ERROR' ? 404 : 200,
+            headers: { 'Cache-Control': 'no-store' }
+          });
         }
       }
-    : createCronResourceClient(sys);
+    : createCronAdminClient(sys);
 
   const admin = new Hono<AppEnv>();
 
   admin.use('*', bearerAuth({ token: sys.secret }));
 
-  admin.post('/providers', async (c) => {
+  admin.post('/providers/refresh', async (c) => {
     const resp = await sys.modules.providers.fetchProviders();
     return c.json({
       status: 'OK',
@@ -50,26 +84,46 @@ export function defineAdminRoutes(sys: System, app: Hono<AppEnv>, jobs?: Resourc
     } as const);
   });
 
+  const validateSubject = validator('param', (params, c) => {
+    const id = Number(params.id);
+    // bangumi_id is a positive PostgreSQL integer.
+    return /^\d+$/.test(params.id) && id > 0 && id <= 2147483647
+      ? { id }
+      : c.json({ status: 'ERROR', message: 'Invalid subject id.' }, 400);
+  });
+
+  admin.get('/subject/:id', validateSubject, (c) =>
+    operations.getSubject(c.req.valid('param').id, c.get('requestId'))
+  );
+
+  admin.patch('/subject/:id', validateSubject, async (c) => {
+    const body = await c.req.json<{ isHidden?: unknown }>().catch(() => undefined);
+    if (typeof body?.isHidden !== 'boolean' || Object.keys(body).length !== 1) {
+      return c.json({ status: 'ERROR', message: 'Expected a boolean isHidden.' }, 400);
+    }
+    return operations.patchSubject(c.req.valid('param').id, body.isHidden, c.get('requestId'));
+  });
+
   const validateProvider = validator('param', (params, c) => {
     const provider = SupportProviders.find((name) => name === params.provider);
     return provider ? { provider } : c.notFound();
   });
 
-  admin.post('/resources/:provider', validateProvider, (c) =>
+  admin.post('/provider/:provider/fetch', validateProvider, (c) =>
     operations.fetch(c.req.valid('param').provider, c.get('requestId'))
   );
 
-  admin.post('/resources/:provider/sync', validateProvider, (c) => {
+  admin.post('/provider/:provider/sync', validateProvider, (c) => {
     const start = +(c.req.query('start') ?? '1');
     const end = +(c.req.query('end') ?? '10');
     return operations.sync(c.req.valid('param').provider, { start, end }, c.get('requestId'));
   });
 
-  admin.get('/resources/:provider/:id', validateProvider, (c) =>
+  admin.get('/resource/:provider/:id', validateProvider, (c) =>
     operations.get(c.req.valid('param').provider, c.req.param('id'), c.get('requestId'))
   );
 
-  admin.patch('/resources/:provider/:id', validateProvider, async (c) => {
+  admin.patch('/resource/:provider/:id', validateProvider, async (c) => {
     const { provider } = c.req.valid('param');
     const body = await c.req.json().catch(() => undefined);
     const payload = body && typeof body === 'object' && !Array.isArray(body) ? body : {};

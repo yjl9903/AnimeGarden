@@ -20,7 +20,7 @@ node "$script" status dmhy 123
 | 关闭详情页 | `node "$script" hide dmhy 123` | `true` |
 | 恢复同一 URL | `node "$script" restore dmhy 123` | `false` |
 
-`status` 发送 GET，写操作向同一路径 `/admin/resources/:provider/:providerId` 发送 PATCH，正文仅含布尔字段 `isDetailHidden`。重复设置相同值幂等。脚本校验响应中的资源标识和状态，成功时输出 JSON，例如：
+`status` 发送 GET，写操作向同一路径 `/admin/resource/:provider/:providerId` 发送 PATCH，正文仅含布尔字段 `isDetailHidden`。重复设置相同值幂等。脚本校验响应中的资源标识和状态，成功时输出 JSON，例如：
 
 ```json
 {"status":"OK","resource":{"id":1,"provider":"dmhy","providerId":"123","title":"示例","subjectId":null,"isDetailHidden":true}}

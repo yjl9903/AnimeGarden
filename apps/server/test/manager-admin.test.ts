@@ -22,7 +22,7 @@ describe('manager admin requests', () => {
 
     await expect(
       requestAdminAPI(
-        '/admin/resources/dmhy/723509',
+        '/admin/resource/dmhy/723509',
         { method: 'PATCH', body: JSON.stringify({ subjectId: 200 }) },
         { secret: 'test-secret', url: 'http://localhost:8080', fetch: fetch as any }
       )
@@ -79,7 +79,7 @@ describe('manager admin requests', () => {
     });
 
     await expect(
-      requestAdminAPI('/admin/resources/dmhy', { method: 'POST' }, { fetch: fetch as any })
+      requestAdminAPI('/admin/provider/dmhy/fetch', { method: 'POST' }, { fetch: fetch as any })
     ).resolves.toMatchObject({ status: 'OK' });
   });
 
@@ -87,8 +87,8 @@ describe('manager admin requests', () => {
     vi.stubEnv('ADMIN_SECRET', '');
     vi.stubEnv('SECRET', '');
 
-    await expect(requestAdminAPI('/admin/resources/dmhy', { method: 'POST' }, {})).rejects.toThrow(
-      'ADMIN_SECRET'
-    );
+    await expect(
+      requestAdminAPI('/admin/provider/dmhy/fetch', { method: 'POST' }, {})
+    ).rejects.toThrow('ADMIN_SECRET');
   });
 });

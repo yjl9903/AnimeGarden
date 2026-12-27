@@ -96,6 +96,37 @@ export class SubjectsModule extends Module<System['modules']> {
     return this.bgms.get(id);
   }
 
+  /** Read the committed page setting, including archived subjects, without waiting for a refresh. */
+  public async getAdminSubject(id: number) {
+    const rows = await this.database
+      .select({ id: subjects.id, name: subjects.name, isHidden: subjects.isHidden })
+      .from(subjects)
+      .where(eq(subjects.id, id));
+    return rows.at(0);
+  }
+
+  /** Change only the Web page setting and notify readers after a real change. */
+  public async setSubjectHidden(id: number, isHidden: boolean) {
+    const [updated] = await this.database
+      .update(subjects)
+      .set({ isHidden })
+      .where(and(eq(subjects.id, id), eq(subjects.isHidden, !isHidden)))
+      .returning({ id: subjects.id, name: subjects.name, isHidden: subjects.isHidden });
+
+    if (!updated) {
+      // Distinguish an idempotent request from a subject missing in the local database.
+      const subject = await this.getAdminSubject(id);
+      return subject && { subject, changed: false };
+    }
+
+    await this.system.notifyRefreshedResources({
+      subjects: true,
+      resources: { inserted: [], updated: [], deleted: [] },
+      duplicated: { attached: [], detached: [] }
+    });
+    return { subject: updated, changed: true };
+  }
+
   /** Read committed display data, including archived subjects, across all server processes. */
   public async getSubjectMetadata(id: number) {
     const [subject] = await this.database
@@ -151,16 +182,7 @@ export class SubjectsModule extends Module<System['modules']> {
 
       if (changed && options.indexResources) {
         this.logger.info(`Start indexing subject ${subject.name}`);
-        const indexed = await this.indexSubject(
-          {
-            isArchived,
-            ...subject,
-            metadata: subject.metadata ?? null,
-            activedAt: subject.activedAt ?? null,
-            ...resp[0]
-          },
-          options
-        );
+        const indexed = await this.indexSubject(subject, options);
         matched = indexed.matched;
         this.logger.success(
           `Finish inserting subject ${subject.name} with ${indexed.matched.length} related resources`
@@ -293,7 +315,7 @@ export class SubjectsModule extends Module<System['modules']> {
    * @returns
    */
   public async indexSubject(
-    subject: Subject,
+    subject: Pick<Subject, 'id' | 'name' | 'search'>,
     options: IndexOptions = {}
   ): Promise<{ matched: IndexedResource[]; error?: any }> {
     const search = normalizeSubjectSearch(subject.search);
