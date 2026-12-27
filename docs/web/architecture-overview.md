@@ -36,11 +36,11 @@ Header 的站内导航统一使用 TanStack Router `Link`，包括周历数据�
 
 页面 loader 通过 `src/query/` 的 TanStack Query options 预取数据，query 函数通过 TanStack Start `createServerFn()` 调用 `@animegarden/client`。远端资源数据不放入 TanStack Store；Store 只承载主题、收藏夹、搜索历史、fansub 偏好和 sidebar/UI 状态，并由 `createRouter()` 为每个 router 实例创建。
 
-资源列表路由通过 `loaderDeps` 将 URL 查询参数纳入 loader 缓存标识。Header 悬停预加载和切换分类、字幕组时，即使页码路径相同，也不能复用另一组筛选条件的数据；RSS 和分页链接使用与当前筛选对应的 loader 数据。
+资源列表路由通过 `loaderDeps` 将规范化筛选条件纳入缓存标识。Header 预加载与切换分类、字幕组时按筛选条件隔离查询。资源列表使用 Infinite Query，首页、Subject 与 iframe 使用单批预览。详见 [Web 资源列表和无限滚动](./resources-pagination.md)。
 
 GET server function 和 SSR loader 的公开缓存头统一由 `src/utils/response.ts` 设置：timestamp、资源列表和 collection 页面使用 `public, max-age=30, s-maxage=60`，成功的详情响应（HTML、Markdown 和 server function）使用 `public, max-age=3600, s-maxage=86400`，客户端详情查询缓存 1 小时。关闭或恢复后，详情可见性随各层缓存正常刷新。Web 的 API 封装在列表、收藏夹和详情请求上附加 `internal=true`，从同一响应读取 `isDetailHidden`。HTML 和 Markdown 读取到隐藏状态时均返回通用 404。默认 API 响应省略此字段，公开 SDK 的请求选项和资源类型沿用原有定义。上游失败或 `ok: false` 时返回错误状态并设置 `Cache-Control: no-store`，避免浏览器或 CDN 缓存错误响应。
 
-资源列表 HTML 路由在查询前校验归一化后的页码必须是安全正整数。`/resources/magnet:`、`/resources/NaN`、无穷大、超过安全整数范围或非正的页码均返回共享 404 页面，带 `Cache-Control: no-store` 和 `noindex`，不输出 canonical，也不查询资源、周历或 Subject。保留小数向下取整，但取整后不大于 0 的页码同样返回 404，不再跳转第 1 页。这修复了 #2734 中非法路径返回 200 和生成 `/resources/NaN` canonical 的问题；异常磁力路径的流量来源及 Umami 过滤另行排查。
+旧资源列表地址在查询前校验页码，向下取整后必须是安全正整数。有效地址以 308 跳转到只含筛选条件的 `/resources`。非法地址继续返回共享 404 页面，带 `Cache-Control: no-store` 和 `noindex`，不输出 canonical。
 
 Bangumi 数据不应进入客户端运行时依赖；页面通过 `src/query/subject.ts` 的 TanStack Query options 和 `createServerFn()` 按需查询 subject、calendar 和标题搜索。资料转换、封面与缓存规则统一见 [动态番剧资料与缓存](../server/subject-data-source.md)。
 
@@ -104,7 +104,7 @@ ICO/PNG，现代浏览器可使用可缩放 SVG，Apple 设备使用 180×180 to
 
 ## Route / Page 边界
 
-资源列表 HTML 路由如果收到后端深分页拒绝响应，会返回共享 404 页面，带 `Cache-Control: no-store` 和 `noindex`，不输出 canonical，不再跳转到周历。其他上游错误仍返回 500。
+资源列表首批上游失败返回 500 和 `no-store`。已有成功结果时，续查或刷新失败会保留列表并提供重试。
 
 `src/routes/**` 是 TanStack Start 原生边界。每个页面 route 应在这里声明 loader、head、params/search 解析、redirect 和 canonical 等 SSR 相关逻辑；组件内部使用对应的 `Route.useLoaderData()`、`Route.useParams()`、`useLocation()` 等 route API 组装出稳定 props，再传给 `src/pages/**`。
 

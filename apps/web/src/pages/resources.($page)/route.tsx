@@ -1,8 +1,10 @@
 import { useEffect } from 'react';
+import type { Resource } from '@animegarden/client';
+import type { SerializedError } from '~/utils/error';
 
 import Layout from '~/layouts/Layout';
 import Resources from '~/components/Resources';
-import type { PaginationLink } from '~/components/Resources/pagination';
+import type { LoadMoreProps } from '~/components/Resources/load-more';
 import { usePreferFansub } from '~/stores/fansubs';
 import { getTrackingError, track } from '~/utils';
 
@@ -12,16 +14,16 @@ import { FilterCard, type ResourceFilter } from './Filter';
 export interface ResourcesIndexProps {
   data: {
     ok: boolean;
-    resources: any[];
-    pagination?: { complete?: boolean };
+    resources: Resource<{ tracker: true }>[];
+    pagination?: { complete: boolean };
     filter?: ResourceFilter;
-    page: number;
     timestamp?: Date;
-    error: any;
+    error?: SerializedError;
   };
   feedURL: string;
   path: string;
-  link: (page: number) => PaginationLink;
+  isLoadingMore?: boolean;
+  onLoadMore?: LoadMoreProps['onLoadMore'];
   renderError: string;
 }
 
@@ -29,10 +31,11 @@ export default function ResourcesIndex({
   data,
   feedURL,
   path,
-  link,
+  isLoadingMore,
+  onLoadMore,
   renderError
 }: ResourcesIndexProps) {
-  const { ok, resources, pagination, filter, page, timestamp, error } = data;
+  const { ok, resources, pagination, filter, timestamp, error } = data;
 
   usePreferFansub(filter?.fansubs ?? undefined);
 
@@ -58,10 +61,11 @@ export default function ResourcesIndex({
             ></FilterCard>
             <Resources
               resources={resources}
-              page={page}
+              filter={filter}
               complete={pagination?.complete ?? false}
-              timestamp={new Date(timestamp!)}
-              link={link}
+              isLoadingMore={isLoadingMore}
+              hasLoadMoreError={Boolean(error)}
+              onLoadMore={onLoadMore}
             ></Resources>
           </>
         ) : (

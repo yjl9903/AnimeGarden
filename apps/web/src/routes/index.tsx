@@ -5,16 +5,20 @@ import type { Resource } from '@animegarden/client';
 
 import Page from '~/pages/_index/route';
 import { buildHomePageHead } from '~/pages/_index/seo';
-import { calendarQueryOptions, resourcesQueryOptions, type ResourcesQueryInput } from '~/query';
+import {
+  calendarQueryOptions,
+  loadResourcePreview,
+  resourcesQueryOptions,
+  type ResourcePreviewInput
+} from '~/query';
 import { getFeedURL, getTrackingError, serializeError } from '~/utils';
 import { ResponseCacheControl, setCacheControl, setErrorResponse } from '~/utils/response';
 
 const indexResourcesFilter = {
-  page: 1,
-  pageSize: 30,
+  limit: 30,
   types: ['动画', '合集'],
   preset: 'bangumi'
-} satisfies ResourcesQueryInput;
+} satisfies ResourcePreviewInput;
 
 const indexResourcesQueryOptions = { timeout: 5 * 1000 } as const;
 
@@ -26,10 +30,8 @@ export const loader = async ({
   location: { href: string };
 }) => {
   const [resourcesData, calendar] = await Promise.all([
-    context.queryClient.ensureQueryData(
-      resourcesQueryOptions(indexResourcesFilter, indexResourcesQueryOptions)
-    ),
-    context.queryClient.ensureQueryData(calendarQueryOptions())
+    loadResourcePreview(context.queryClient, indexResourcesFilter, indexResourcesQueryOptions),
+    context.queryClient.query(calendarQueryOptions())
   ]);
   const { ok, resources, timestamp, error } = resourcesData;
 

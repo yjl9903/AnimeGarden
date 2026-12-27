@@ -35,7 +35,7 @@
 - 周历、资源列表、Subject、详情和 API 文档接入页面级 canonical 和社交卡片。
 - Subject description 直接使用清洗、截断后的上游简介；无简介时不输出任何 description。
 - 资源列表使用可读的筛选摘要生成 description，不再把搜索语法直接写入摘要。
-- 资源列表仅允许第一页的稳定单条件入口和单一名称搜索进入索引；后续页、复杂组合与无结果页设置
+- 资源列表按筛选白名单判断索引资格，复杂组合与无结果页设置
   `noindex,follow`，Subject 单筛选 canonical 到对应 Subject 页面。
 - iframe、匿名收藏夹和未完成的 About 页面设置 `noindex,follow`。
 - robots.txt 禁止通用爬虫抓取 API、iframe 和匿名收藏夹路径。
@@ -136,7 +136,7 @@ Canonical、robots、分享图、Open Graph、Twitter Card 和 JSON-LD 仅由 `b
 不写入 Markdown frontmatter。
 
 `/anime` 的 HTML 会跳转到当前季度；Markdown 会直接返回当前季度内容，title 和 description 使用跳转
-目标 `/calendar/:season` 的配置。`/resources` 同理直接返回第 1 页内容。
+目标 `/calendar/:season` 的配置。`/resources` 返回首批内容，HTML 的旧页码链接以 308 跳转到相应筛选的列表入口。Markdown 保留原有的分页链接。
 
 ### 图标配置
 
@@ -225,12 +225,12 @@ Sitemap Index：`https://animes.garden/sitemap-index.xml`。
 | ------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | --------------------------------------------------------------- | ---------------------- |
 | `/`                             | `Anime Garden 動漫花園第三方镜像站以及动画 BT 资源聚合站` | `動漫花園第三方镜像站以及动画 BT 资源聚合站。`                                                                                                                       | `/`                                                 | `max-image-preview:large`                                       | 默认分享图             |
 | `/calendar/:season`             | `{年份} {月份} 月新番动画周历 \| Anime Garden`             | `{年份} {月份} 月新番动画周历, 动画每周播出时间表, Anime Garden`                                                                                                      | 当前季度 URL                                        | `max-image-preview:large`                                       | 默认分享图             |
-| `/resources/:page`              | 根据筛选条件生成，再追加 ` \| Anime Garden`               | 无筛选：页面专属固定描述；有筛选：`{页面标题}。筛选条件：{可读筛选摘要}。`，最长 160 字                                                                              | 当前页及查询参数；第一页 Subject 单筛选指向 Subject | 仅第一页简单筛选允许；后续页、复杂筛选或无结果 `noindex,follow` | 默认分享图             |
+| `/resources`                    | 根据筛选条件生成，再追加 ` \| Anime Garden`               | 无筛选：页面专属固定描述；有筛选：`{页面标题}。筛选条件：{可读筛选摘要}。`，最长 160 字                                                                              | 规范化筛选参数，Subject 单筛选指向 Subject | 按筛选白名单允许，复杂筛选或无结果 `noindex,follow` | 默认分享图             |
 | `/subject/:id`                  | `{作品名} 最新动画资源 \| Anime Garden`                   | 有简介：清理 HTML、实体和多余空白，截取 120 字，不添加作品名前缀；无简介：HTML、OG、Twitter 和 JSON-LD 均不输出 description                                          | 当前 Subject URL                                    | `max-image-preview:large`                                       | 作品海报               |
 | `/detail/:provider/:providerId` | `{资源标题，最多 56 字} \| Anime Garden`                  | 解析后的简介未以作品名开头时输出 `{作品名}：{简介}`；否则直接使用简介；没有解析简介时清理原始详情描述；仍为空时输出 `查看“{作品名}”的资源详情、文件列表和发布信息。` | 当前详情 URL                                        | `max-image-preview:large`                                       | 详情首图，否则作品海报 |
 | `/docs/api`                     | `Open API 文档 \| Anime Garden`                           | `查看 Anime Garden 动画 BT 资源开放 API、请求参数、响应结构和交互式调用示例。`                                                                                       | `/docs/api`                                         | `max-image-preview:large`                                       | 默认分享图             |
 | `/about`                        | `关于 \| Anime Garden`                                    | `了解 Anime Garden 的动画资源聚合、动画周历和开放 API。`                                                                                                             | `/about`                                            | `noindex,follow`                                                | 不输出                 |
-| `/iframe`                       | 与 `/resources/:page` 一致                                | 与 `/resources/:page` 一致                                                                                                                                           | 不输出                                              | `noindex,follow`                                                | 不输出                 |
+| `/iframe`                       | 与 `/resources` 一致                                | 与 `/resources` 一致                                                                                                                                           | 不输出                                              | `noindex,follow`                                                | 不输出                 |
 | `/collection/:hash`             | `{收藏夹名称或“资源收藏夹”} \| Anime Garden`              | 有名称：`查看 Anime Garden 收藏夹“{收藏夹名称}”中的动画资源。`；无名称：`查看 Anime Garden 资源收藏夹中的动画资源。`                                                 | 当前收藏夹 URL                                      | `noindex,follow`                                                | 不输出                 |
 
 ### Subject Title 与 Description 拼接规则
@@ -332,7 +332,7 @@ Anime Garden 动画 BT 资源聚合列表，支持按作品、字幕组、发布
 | `/calendar/:season`             | 可索引                                   | 允许                     | 无                                                            | 默认分享图           | 是             |
 | `/subject/:id`                  | 可索引，隐藏或不存在时返回 `404`         | 允许                     | `WebPage`、`TVSeries` 或 `CreativeWork`、可选 `ImageObject`   | 作品海报可用时输出   | 仅未隐藏条目   |
 | `/detail/:provider/:providerId` | 可索引；不存在时返回 `404`               | 允许                     | 可靠分集有 `WebPage`、`TVEpisode`；满足字段时有 `VideoObject` | 详情封面或作品海报   | 是，按月份分片 |
-| `/resources/:page`              | 仅无筛选、稳定单条件和单一名称搜索可索引 | 允许                     | 无                                                            | 默认分享图           | 仅固定筛选入口 |
+| `/resources`                    | 仅无筛选、稳定单条件和单一名称搜索可索引 | 允许                     | 无                                                            | 默认分享图           | 仅固定筛选入口 |
 | `/docs/api`                     | 可索引                                   | 允许                     | 无                                                            | 默认分享图           | 是             |
 | `/about`                        | `noindex,follow`                         | 允许，以便读取 `noindex` | 无                                                            | 无                   | 否             |
 | `/iframe`                       | `noindex,follow`                         | 禁止                     | 无                                                            | 无                   | 否             |
@@ -352,12 +352,10 @@ Subject 页面：
 资源列表页面：
 
 索引判断先统计有效筛选维度。数组字段只有长度大于 0 时才算一个维度；同一维度包含多个值仍然只算一个
-维度，但不满足“单一值”的索引条件。只有第一页参与筛选白名单判断；所有后续页均为
-`noindex,follow`。
+维度，但不满足“单一值”的索引条件。滚动续查不产生独立的索引地址。
 
 | 条件                                                                | Robots           | Canonical          |
 | ------------------------------------------------------------------- | ---------------- | ------------------ |
-| 页码大于 1                                                          | `noindex,follow` | 当前 Resources URL |
 | 无筛选条件且有结果                                                  | 默认允许索引     | 当前 Resources URL |
 | 只有一个 preset                                                     | 默认允许索引     | 当前 Resources URL |
 | 一个 preset 加 1～3 个资源类型                                      | 默认允许索引     | 当前 Resources URL |
@@ -406,8 +404,8 @@ Subject 页面：
 | 路由                                     | 当前行为                                     |
 | ---------------------------------------- | -------------------------------------------- |
 | `/anime`                                 | 跳转到当前有效季度 `/calendar/:season`       |
-| `/resources/`                            | 跳转到 `/resources/1`，保留查询参数          |
-| `/subject/:id/:page`                     | 跳转到 `/subject/:id`，保留查询参数          |
+| `/resources/:page` | 有效页码 308 到 `/resources`，保留筛选条件，非法页码返回 404 |
+| `/subject/:id/:page` | 308 到 `/subject/:id`，带有效资源筛选时 308 到 `/resources?subject=:id` 并追加筛选 |
 | 未匹配的 HTML 路径                       | 返回统一 HTML `404`                          |
 | 不存在的详情、收藏夹、Subject 或动画季度 | 返回统一 HTML `404`                          |
 | `/robots.txt`                            | 输出抓取规则                                 |

@@ -92,14 +92,14 @@ describe('HTML not-found routes', () => {
 
   it('distinguishes missing collections from collection service failures', async () => {
     const missingClient = {
-      ensureQueryData: vi.fn(async (options: { queryKey: readonly unknown[] }) =>
+      query: vi.fn(async (options: { queryKey: readonly unknown[] }) =>
         options.queryKey[1] === 'collection'
           ? { ok: false, code: 'NOT_FOUND' }
           : { ok: true, calendar: [] }
       )
     };
     const failedClient = {
-      ensureQueryData: vi.fn(async (options: { queryKey: readonly unknown[] }) =>
+      query: vi.fn(async (options: { queryKey: readonly unknown[] }) =>
         options.queryKey[1] === 'collection'
           ? { ok: false, code: 'SERVER_ERROR' }
           : { ok: true, calendar: [] }

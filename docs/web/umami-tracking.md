@@ -44,7 +44,7 @@ track('nav.click.anime', { item: '动画标题', group: '周一' });
 - 资源详情页 `src/routes/detail.$provider.$providerId/route.tsx`
 - Header RSS `src/layouts/Header.tsx`
 - Footer RSS `src/layouts/Footer.tsx`
-- Subject 分组 RSS `src/routes/subject.$subject.($page)/route.tsx`
+- Subject 分组 RSS `src/pages/subject.$subject.($page)/route.tsx`
 
 ### 导航和全局入口
 
@@ -86,10 +86,20 @@ track('nav.click.anime', { item: '动画标题', group: '周一' });
 
 | 事件名                    | 触发场景                         | 属性                            |
 | ------------------------- | -------------------------------- | ------------------------------- |
+| `resources.load-more.click` | 首页、条目页或收藏夹点击「全部资源」 | `path`，`search`，`kind=link` |
+| `resources.list.append` | 资源列表成功追加非空批次 | `source`，`search`，`batch`，`count`，`total` |
+| `home.calendar.click` | 首页点击季度标题或周历链接 | `season`，`source=title/link` |
+| `anime.season.change` | 周历切换年份或季度 | `fromSeason`，`toSeason`，`source=year/season` |
 | `resources.detail.click`  | 资源表格点击“详情”               | `resource`，`type`              |
 | `resources.filter.click`  | 资源表格精化筛选                 | `filterType`，`value`           |
 | `anime.calendar.click`    | 动画周历卡片点击                 | `subjectId`，`title`，`weekday` |
 | `subject.fallback-search` | Subject 页无资源时点击“前往搜索” | `subject`                       |
+
+`resources.list.append` 由 `src/query/animegarden.ts` 的 `useResourceList` 在列表更新后上报。同一批只计一次，首屏、缓存恢复、刷新、失败和去重后为空的结果都不计入。
+
+- `source` 取 `scroll`（自动滚动加载）、`manual`（手动加载）或 `retry`（续查重试成功）。
+- `search` 取首批返回的筛选条件，非空时带 `?`，排除 `before`、游标与批量上限。
+- `batch` 从首批 1 开始计数，首次追加为 2。`count` 是本次实际追加条数，`total` 是追加后已展示的总条数。三个字段均为字符串。
 
 `resources.filter.click.filterType` 当前取值：
 
@@ -100,8 +110,10 @@ track('nav.click.anime', { item: '动画标题', group: '周一' });
 当前接入位置：
 
 - `src/components/Resources/table.tsx`
+- `src/components/Resources/load-more.tsx`
+- `src/pages/_index/route.tsx`
 - `src/pages/anime/route.tsx`
-- `src/routes/subject.$subject.($page)/route.tsx`
+- `src/pages/subject.$subject.($page)/route.tsx`
 
 ### 收藏夹和复制操作
 
@@ -180,11 +192,11 @@ track('nav.click.anime', { item: '动画标题', group: '周一' });
 
 当前接入位置：
 
-- `src/routes/resources.($page)/Error.tsx`
-- `src/routes/_index/route.tsx`
-- `src/routes/resources.($page)/route.tsx`
-- `src/routes/iframe/route.tsx`
-- `src/routes/subject.$subject.($page)/route.tsx`
+- `src/pages/resources.($page)/Error.tsx`
+- `src/pages/_index/route.tsx`
+- `src/pages/resources.($page)/route.tsx`
+- `src/pages/iframe/route.tsx`
+- `src/pages/subject.$subject.($page)/route.tsx`
 
 ## 未覆盖点击埋点 TODO
 
@@ -192,10 +204,6 @@ track('nav.click.anime', { item: '动画标题', group: '周一' });
 
 ### 高优先级
 
-- 分页点击
-  - 文件：`src/components/Resources/pagination.tsx`
-  - 场景：上一页、页码、下一页
-  - 建议属性：`page`，`targetPage`，`kind`
 - 详情页原链接外跳
   - 文件：`src/routes/detail.$provider.$providerId/route.tsx`
   - 场景：点击“原链接”
@@ -232,12 +240,8 @@ track('nav.click.anime', { item: '动画标题', group: '周一' });
   - 场景：点击某个收藏条件进入资源页
   - 建议属性：`search`
 - Subject 分组标题点击
-  - 文件：`src/routes/subject.$subject.($page)/route.tsx`
+  - 文件：`src/pages/subject.$subject.($page)/route.tsx`
   - 场景：点击分组标题里的字幕组/发布者名
-  - 建议属性：`filterType`，`value`，`subjectId`
-- Subject 分组“搜索更多资源...”
-  - 文件：`src/routes/subject.$subject.($page)/route.tsx`
-  - 场景：点击分组下方查看更多
   - 建议属性：`filterType`，`value`，`subjectId`
 - 收藏夹详情页过滤块标题点击
   - 文件：`src/routes/collection.$hash/route.tsx`
@@ -264,9 +268,6 @@ track('nav.click.anime', { item: '动画标题', group: '周一' });
 - 动画周历星期锚点
   - 文件：`src/pages/anime/route.tsx`
   - 建议属性：`weekday`，`season`
-- 动画周历季度切换
-  - 文件：`src/pages/anime/route.tsx`
-  - 建议属性：`fromSeason`，`toSeason`
 - Hero 标题回首页
   - 文件：`src/layouts/Layout.tsx`
   - 建议属性：`item = hero-home`

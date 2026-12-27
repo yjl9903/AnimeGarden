@@ -27,7 +27,7 @@ import {
 } from '~/utils';
 import { subjectQueryOptions } from '~/query';
 import { getSubjectDisplayName, getSubjectRouteLink } from '~/utils/subject';
-import { getResourcesRouteLink } from '~/utils/routes';
+import { getResourcesRouteLink, toResourceRefineRouterSearch } from '~/utils/routes';
 import { Button } from '~/components/ui/button';
 import { SearchTooltip } from '~/components/Help';
 import {
@@ -152,7 +152,7 @@ export function FilterCard(props: Props) {
           {publishers.map((publisher) => (
             <Link
               key={publisher}
-              {...getResourcesRouteLink(1, { publisher })}
+              {...getResourcesRouteLink(toResourceRefineRouterSearch(filter, { publisher }))}
               className="text-4 select-text text-link"
             >
               {publisher}
@@ -166,7 +166,7 @@ export function FilterCard(props: Props) {
           {fansubs.map((fansub) => (
             <Link
               key={fansub}
-              {...getResourcesRouteLink(1, { fansub })}
+              {...getResourcesRouteLink(toResourceRefineRouterSearch(filter, { fansub }))}
               className="text-4 select-text text-link"
             >
               {fansub}

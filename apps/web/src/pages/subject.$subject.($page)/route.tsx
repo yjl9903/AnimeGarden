@@ -1,10 +1,11 @@
 import { useEffect, useMemo } from 'react';
 import { Link } from '@tanstack/react-router';
 
-import { stringifyURLSearch } from '@animegarden/client';
+import { stringifyURLSearch, type ResolvedFilterOptions } from '@animegarden/client';
 
 import Layout from '~/layouts/Layout';
 import Resources from '~/components/Resources';
+import { ResourcesLoadMoreLink } from '~/components/Resources/load-more';
 import { getFeedURL, getTrackingError, track } from '~/utils';
 import { getResourcesRouteLink } from '~/utils/routes';
 import { getAllSubjectNames } from '~/utils/subject';
@@ -20,8 +21,6 @@ export function HydrateFallback() {
 
 export default function SubjectIndex({
   data,
-  subjectParam,
-  searchStr,
   path,
   renderError
 }: {
@@ -30,22 +29,17 @@ export default function SubjectIndex({
     subjectId: number;
     subject: any;
     resources: ReturnType<typeof groupResourcesByFansub>;
-    pagination?: { complete?: boolean };
+    /** Completion applies to the full Subject preview, before grouping. */
+    pagination?: { complete: boolean };
+    filter?: ResolvedFilterOptions;
     timestamp?: Date;
     error: any;
   };
-  subjectParam: string;
-  searchStr: string;
   path: string;
   renderError: string;
 }) {
-  const { ok, subjectId, subject, resources, pagination, timestamp, error } = data;
-  const feedURL = useMemo(() => {
-    const search = new URLSearchParams(searchStr);
-    search.set('subject', subjectParam);
-    search.sort();
-    return getFeedURL(`?${search.toString()}`);
-  }, [searchStr, subjectParam]);
+  const { ok, subjectId, subject, resources, filter, timestamp, error } = data;
+  const feedURL = getFeedURL(`?${stringifyURLSearch(filter ?? { subject: subjectId })}`);
   const fallbackSearch = useMemo(() => {
     if (!subject) return '';
     return stringifyURLSearch({
@@ -78,9 +72,10 @@ export default function SubjectIndex({
                   }
                 >
                   <FansubGroupResources
-                    subject={subject?.id!}
-                    group={group! as any}
-                    complete={pagination?.complete ?? false}
+                    subject={subjectId}
+                    group={group}
+                    filter={filter}
+                    hasMore={data.pagination?.complete === false}
                   ></FansubGroupResources>
                 </div>
               ))}
@@ -90,7 +85,7 @@ export default function SubjectIndex({
                 <span className="mr2 i-carbon-search" />
                 <span className="mr2">暂时未索引到相应资源</span>
                 <Link
-                  {...getResourcesRouteLink(1, fallbackSearch)}
+                  {...getResourcesRouteLink(fallbackSearch)}
                   className="text-link"
                   onClick={() => {
                     track('subject.fallback-search', {
@@ -132,28 +127,26 @@ export default function SubjectIndex({
 function FansubGroupResources({
   subject,
   group,
-  complete
+  filter,
+  hasMore
 }: {
   subject: number;
   group: ReturnType<typeof groupResourcesByFansub>[number];
-  complete: boolean;
+  filter?: ResolvedFilterOptions;
+  hasMore: boolean;
 }) {
-  const feedURL = getFeedURL(
-    `?subject=${subject}&${group.fansub ? `fansub=${group.fansub.name}` : `publisher=${group.publisher.name}`}`
-  );
+  const groupFilter = {
+    ...filter,
+    subjects: filter?.subjects ?? [subject],
+    ...(group.fansub ? { fansubs: [group.fansub.name] } : { publishers: [group.publisher.name] })
+  };
+  const search = stringifyURLSearch(groupFilter);
+  const feedURL = getFeedURL(`?${search}`);
 
   return (
     <>
       <h2 className="text-2xl font-bold flex items-center gap-2 pr-2">
-        <Link
-          {...getResourcesRouteLink(
-            1,
-            group.fansub
-              ? { subject: String(subject), fansub: group.fansub.name }
-              : { subject: String(subject), publisher: group.publisher.name }
-          )}
-          className="text-link-active"
-        >
+        <Link {...getResourcesRouteLink(search)} className="text-link-active">
           {group.fansub?.name ?? group.publisher.name}
         </Link>
         <span className="block flex-auto"></span>
@@ -167,22 +160,12 @@ function FansubGroupResources({
           <span>RSS</span>
         </a>
       </h2>
-      <Resources resources={group.resources as any} columns={{ fansub: false }}></Resources>
-      {!complete && (
-        <div className="py-4 px-8 lt-xl:px-2 text-right border-b">
-          <Link
-            {...getResourcesRouteLink(
-              1,
-              group.fansub
-                ? { subject: String(subject), fansub: group.fansub.name }
-                : { subject: String(subject), publisher: group.publisher.name }
-            )}
-            className="text-link"
-          >
-            搜索更多资源...
-          </Link>
-        </div>
-      )}
+      <Resources
+        resources={group.resources}
+        filter={filter}
+        columns={{ fansub: false }}
+      ></Resources>
+      {hasMore && <ResourcesLoadMoreLink filter={groupFilter} />}
     </>
   );
 }

@@ -24,10 +24,9 @@ export const Footer = memo((props: FooterProps) => {
   const resolvedFeedURL = feedURL ?? getFeedURL();
   const timestampQuery = useQuery({
     ...timestampQueryOptions(),
-    enabled: !timestampInput,
-    initialData: timestampInput ? { ok: true, timestamp: timestampInput } : undefined
+    enabled: false
   });
-  const timestampValue = timestampInput ?? timestampQuery.data?.timestamp;
+  const timestampValue = timestampQuery.data?.timestamp ?? timestampInput;
   const timestamp = timestampValue ? new Date(timestampValue) : undefined;
   const loading = timestampQuery.isLoading;
 

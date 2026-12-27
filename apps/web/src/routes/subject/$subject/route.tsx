@@ -1,24 +1,20 @@
-import { createFileRoute, isNotFound, redirect, useLocation } from '@tanstack/react-router';
 import { useSuspenseQuery, type QueryClient } from '@tanstack/react-query';
+import { createFileRoute, isNotFound, useLocation } from '@tanstack/react-router';
 
 import Page from '~/pages/subject.$subject.($page)/route';
-import { buildSubjectPageHead } from '~/pages/subject.$subject.($page)/seo';
 import NotFoundPage, { buildNotFoundPageHeaders, throwNotFoundPage } from '~/pages/not-found/route';
 import { buildNotFoundPageHead } from '~/pages/not-found/seo';
-import { calendarQueryOptions, resourcesQueryOptions, subjectPageQueryOptions } from '~/query';
-import { getTrackingError, serializeError } from '~/utils';
-import { ResponseCacheControl, setCacheControl, setErrorResponse } from '~/utils/response';
+import { buildSubjectPageHead } from '~/pages/subject.$subject.($page)/seo';
 import { groupResourcesByFansub } from '~/pages/subject.$subject.($page)/utils';
 
-function getSubjectResourcesFilter(subjectId: number) {
-  return {
-    subject: subjectId,
-    subjects: undefined,
-    page: 1,
-    pageSize: 1000,
-    types: ['动画', '合集']
-  };
-}
+import {
+  loadResourcePreview,
+  resourcesQueryOptions,
+  subjectPageQueryOptions,
+  type ResourcePreviewInput
+} from '~/query';
+import { getTrackingError, serializeError } from '~/utils';
+import { ResponseCacheControl, setCacheControl, setErrorResponse } from '~/utils/response';
 
 export const loader = async ({
   context,
@@ -27,12 +23,8 @@ export const loader = async ({
 }: {
   context: { queryClient: QueryClient };
   location: { href: string; searchStr: string };
-  params: { subject?: string; page?: string };
+  params: { subject?: string };
 }) => {
-  if (params.page !== undefined) {
-    throw redirect({ href: `/subject/${params.subject}${location.searchStr}` });
-  }
-
   const subjectId = +params.subject!;
   if (!Number.isSafeInteger(subjectId) || subjectId <= 0) {
     throwNotFoundPage('subject');
@@ -48,14 +40,14 @@ export const loader = async ({
   }
   const subject = subjectResp.subject;
 
-  const [resourcesResp] = await Promise.all([
-    context.queryClient.query({
-      ...resourcesQueryOptions(getSubjectResourcesFilter(subjectId)),
-      staleTime: 'static'
-    }),
-    context.queryClient.query({ ...calendarQueryOptions(), staleTime: 'static' })
-  ]);
-  const { ok, resources, pagination, filter, timestamp, error } = resourcesResp;
+  const requestedFilter = {
+    subject: subjectId,
+    limit: 1000,
+    types: ['动画', '合集']
+  } satisfies ResourcePreviewInput;
+
+  const resourcesResp = await loadResourcePreview(context.queryClient, requestedFilter);
+  const { ok, error } = resourcesResp;
 
   if (error) {
     console.error(location.href, error);
@@ -69,13 +61,10 @@ export const loader = async ({
 
   return {
     ok,
+    requestedFilter,
+    filter: resourcesResp.filter ?? requestedFilter,
     subjectId,
-    subject,
-    resources: groupResourcesByFansub(resources),
-    pagination,
-    filter,
-    timestamp,
-    error: serializeError(error)
+    subject
   };
 };
 
@@ -95,26 +84,24 @@ export const Route = createFileRoute('/subject/$subject')({
 function SubjectRoute() {
   const location = useLocation();
   const loaderData = Route.useLoaderData();
-  const params = Route.useParams();
-  const { data: resourcesData } = useSuspenseQuery(
-    resourcesQueryOptions(getSubjectResourcesFilter(loaderData.subjectId))
-  );
+  const resourcesQuery = useSuspenseQuery(resourcesQueryOptions(loaderData.requestedFilter));
+  const resourcesData = resourcesQuery.data;
+  // Keep the previous overview visible if its single-batch refresh fails.
+  const error = resourcesData.error ?? resourcesQuery.error ?? undefined;
   const data = {
     ...loaderData,
     ...resourcesData,
     subjectId: loaderData.subjectId,
     subject: loaderData.subject,
     resources: groupResourcesByFansub(resourcesData.resources),
-    error: serializeError(resourcesData.error)
+    error: serializeError(error)
   };
 
   return (
     <Page
       data={data}
-      subjectParam={params.subject!}
-      searchStr={location.searchStr}
       path={`${location.pathname}${location.searchStr}`}
-      renderError={getTrackingError(data.error, 'subject-render-failed')}
+      renderError={getTrackingError(error, 'subject-render-failed')}
     />
   );
 }
