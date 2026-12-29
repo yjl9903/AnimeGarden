@@ -50,6 +50,8 @@ cron 的 `updateCalendar()` 拉取完整 subjects 列表，用 `calendar + web` 
 
 Web 条目页先检查 `isHidden`。已隐藏时直接返回 404。可见或本地明确返回 404 和 `SUBJECT_NOT_FOUND` 时，展示资料沿用 bgmx 单条查询和缓存。其他内部查询错误返回 5xx。
 
+新版 Web 向 `fetchSubjectFn` 传 `{ subjectId, checkVisibility: true }` 查询条目页，传 `{ subjectId }` 查询资料。旧版只传数字 ID，无法区分两种用途，因此统一检查隐藏状态并使用条目页缓存策略。无效 ID 直接返回 404。
+
 实际变更会广播 `subjects: true`。Server 的单条查询和 `GET /sitemaps/subjects` 共用同一份快照，漏通知时由 10 分钟轮询刷新。成功的条目页响应允许浏览器缓存 30 秒、共享缓存 60 秒，客户端页面查询缓存 60 秒。
 
 隐藏只影响条目页和对应的 sitemap 链接。公开 `/subjects` 保留隐藏的活跃条目并省略 `isHidden`。搜索、周历、资源绑定、资源详情页、RSS 和 Telegram 不受影响。

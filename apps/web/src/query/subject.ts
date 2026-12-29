@@ -117,8 +117,17 @@ export function calendarQueryOptions(season?: string) {
 }
 
 const fetchSubjectFn = createServerFn({ method: 'GET' })
-  .validator((input: { subjectId: number; checkVisibility?: boolean }) => input)
+  .validator((input: number | { subjectId: number; checkVisibility?: boolean }) => ({
+    subjectId: typeof input === 'number' ? input : input?.subjectId,
+    // Older clients sent only the ID, including when opening a subject page.
+    checkVisibility: typeof input === 'number' || input?.checkVisibility === true
+  }))
   .handler(async ({ data: { subjectId, checkVisibility } }): Promise<SubjectResponse> => {
+    if (!Number.isSafeInteger(subjectId) || subjectId <= 0) {
+      await setErrorResponse(404);
+      return { ok: false, code: 'NOT_FOUND', subject: undefined };
+    }
+
     try {
       const result = checkVisibility
         ? await getSubjectPageResult(subjectId)
