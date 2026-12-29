@@ -438,8 +438,8 @@ importers:
         specifier: 8.0.4
         version: 8.0.4
       isbot:
-        specifier: 5.2.6
-        version: 5.2.6
+        specifier: 5.2.10
+        version: 5.2.10
       lucide-react:
         specifier: 1.96.0
         version: 1.96.0(@types/react@19.3.4)(react@19.3.1)
@@ -5415,8 +5415,8 @@ packages:
   isarray@2.0.5:
     resolution: {integrity: sha512-xHjhDr3cNBK0BzdUJSPXZntQUx/mwMS5Rw4A7lPJ90XGAO6ISP/ePDNuo0vhqOZU+UD5JoodwCAAoZQd3FeAKw==}
 
-  isbot@5.2.6:
-    resolution: {integrity: sha512-o2QvNgpEkbUBUiFaQ0rJyFV4ZArNNFalAFqbK0fKMLAs4icBnDYZQGpwF1jg4IkwlTE6DVcFSJBg9SnXS4fNWw==}
+  isbot@5.2.10:
+    resolution: {integrity: sha512-G18wm+mqNVou0gJWI3C0pZpQgthPB76+kD/JufOnM6HuZQztf89su8ntHxEFEAaWspw0YEhZy4kdv6VPWgYvnQ==}
     engines: {node: '>=18'}
 
   isexe@2.0.0:
@@ -10765,7 +10765,7 @@ snapshots:
     dependencies:
       '@tanstack/history': 1.162.6
       cookie-es: 3.1.1
-      isbot: 5.2.6
+      isbot: 5.2.10
       seroval: 1.9.10
       seroval-plugins: 1.9.3(seroval@1.9.10)
 
@@ -12682,7 +12682,7 @@ snapshots:
 
   isarray@2.0.5: {}
 
-  isbot@5.2.6: {}
+  isbot@5.2.10: {}
 
   isexe@2.0.0: {}
 
