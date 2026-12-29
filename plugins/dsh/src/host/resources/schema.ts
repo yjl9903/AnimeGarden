@@ -8,9 +8,7 @@
  * `items`/`enum`/`const` plus annotations), so registration can validate them
  * without a schema library.
  *
- * The argument surface has no `page` (the tool always reads the first result
- * set) and names the result count `limit`, translated to the client's
- * `pageSize` option internally.
+ * The tool takes a result count (`limit`) and always reads the first batch.
  */
 
 import { SupportPresets, SupportProviders } from '@animegarden/client';
@@ -29,7 +27,7 @@ export const TOOL_DESCRIPTION: string = [
   '',
   'Results are ordered newest first and rendered as a Markdown table listing the raw resource fields (title, provider:providerId, type, fansub/publisher, size, published time) plus source/detail/play/download links; the structured result also carries the resolved `filter` groups, `pagination`, and response `timestamp`.',
   '',
-  'Filters from different groups combine with AND; values inside one group are OR unless the parameter says otherwise. Request field names mirror the public API, except pagination: the tool takes `limit` instead of page/pageSize. When nothing matches, relax the filters or raise `limit`.',
+  'Filters from different groups combine with AND; values inside one group are OR unless the parameter says otherwise. The tool reads the first batch of up to `limit` resources. When nothing matches, relax the filters or raise `limit`.',
   '',
   'Typical calls:',
   '- Latest anime episodes: {"types":["动画"],"limit":10}',

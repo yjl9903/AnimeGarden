@@ -23,7 +23,7 @@ export function escapeCell(value: unknown): string {
 }
 
 /**
- * Render the pagination metadata returned by the public API.
+ * Render the tool's first-page metadata.
  *
  * @param pagination - page/pageSize/complete from the tool result.
  * @returns inline code fragments such as ``page=1，pageSize=30，complete=false``.

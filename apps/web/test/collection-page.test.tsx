@@ -55,8 +55,9 @@ describe('collection page pagination', () => {
               }
             ],
             pagination: {
-              page: 1,
-              pageSize: 100,
+              anchor: 1,
+              limit: 100,
+              nextCursor: complete ? null : 'next',
               complete
             },
             filter: { types: ['动画'] }

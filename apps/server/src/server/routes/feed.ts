@@ -1,18 +1,14 @@
-import { parseURLSearch } from '@animegarden/client';
-
 import { defineHandler } from '../utils/hono.ts';
 import { safeEtag as etag } from '../utils/etag.ts';
-import { assertResourcesPagination } from '../utils/resources-query.ts';
+import { parseResourcesQuery } from '../utils/resources-query.ts';
 
 export const defineFeedRoutes = defineHandler((sys, app) =>
   app
     .get('/feed.xml', async (ctx) => {
       const params = normalizeSearchParams(new URL(ctx.req.url).searchParams);
-      const { filter, pagination } = parseURLSearch(
-        params,
-        await ctx.req.json<Parameters<typeof parseURLSearch>[1]>().catch(() => undefined)
-      );
-      assertResourcesPagination(pagination);
+      const body = (await ctx.req.json().catch(() => undefined)) as
+        Record<string, unknown> | undefined;
+      const { pagination, filter } = parseResourcesQuery(params, body);
 
       const feed = await sys.modules.feed.getResourcesFeed({
         filter,

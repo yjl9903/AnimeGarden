@@ -1,62 +1,157 @@
-# Web 资源列表和无限滚动
+# 前端资源查询与分页
 
-这一版只改 Web。公开 API、客户端 SDK、收藏夹接口和 OpenAPI 仍使用现有契约。
-[前端 Query 模块](../../apps/web/src/query/animegarden.ts) 在本地管理批量上限与续查位置。SSR 首批和浏览器续查复用原有的 `fetchResourcesFn`，只传筛选条件和超时。Web 代理、Markdown 渲染和 sitemap 保持原有行为。
+前端通过 TanStack Query 管理资源版本、单批查询和无限列表。
+API 字段及内部 cursor 编码见[分页契约](../client/pagination.md)，
+服务端查询与缓存见[资源查询](../server/resources-query.md)。
 
-## 页面行为
+## 状态归属
 
-| 页面 | 行为 |
+每个 router 实例创建自己的 QueryClient；SSR 按请求隔离。
+资源版本保存在该 QueryClient 中，server function 负责返回当前请求结果。
+
+| Query key | 数据 | 用途 |
+| --- | --- | --- |
+| `['api', 'timestamp']` | `{ ok, timestamp: Date }` | 最新已知版本、状态轮询、页脚展示 |
+| `['api', 'resources', 'single', filter]` | 单批资源响应 | 首页、Subject、iframe |
+| `['api', 'resources', 'infinite', filter]` | `InfiniteData<ResourceResponse>` | 资源页连续分页 |
+| `['api', 'collection', hash]` | 收藏夹及各筛选项首批结果 | 收藏夹页面 |
+
+单批预览的 filter 包括筛选条件与 limit。无限列表的 key 只有筛选条件，首批固定请求 30 条，忽略 URL 中的 limit 和 cursor。
+列表版本由响应 anchor 表示，续页位置由 `pageParams` 中的 cursor 表示。
+
+## 已知版本的更新
+
+已知版本按最大值更新，来源为：
+
+- 成功状态响应的 provider timestamp；
+- 成功资源响应的 pagination.anchor；
+- 收藏夹各项成功结果的 pagination.anchor。
+
+资源响应推进版本时保留 timestamp Query 的 dataUpdatedAt；
+首次从资源响应获知版本时将其设为 0。这样资源加载与状态轮询各自保持新鲜度规则。
+timestamp 缓存的 gcTime 为 Infinity，保留到 QueryClient 生命周期结束。
+
+版本比较同时覆盖响应处理和缓存写入阶段，保证已知版本单调递增。
+状态刷新失败时保留已知版本；尚无版本时，首次失败结果供页面展示错误。
+
+## 旁路状态刷新
+
+根布局挂载非 Suspense 的 timestamp Query：
+
+- 前台每 60 秒刷新；
+- 回到前台和网络恢复时按 stale 状态刷新；
+- 页面处于后台时暂停定时刷新；
+- iframe 页面停用该轮询。
+
+成功状态响应会刷新前台处于 idle 且 stale 或 invalidated 的活跃资源查询。
+已经加载多批的列表仅在显式失效后参与轮询、焦点恢复和网络恢复触发的刷新，避免滚动位置丢失。
+正在执行的资源请求继续完成。
+轮询与资源请求可并行发起，状态请求遵循自身 HTTP 缓存。
+
+## 首批查询
+
+发起资源请求时同步读取当前已知版本：
+
+| 状态 | 首批请求 |
 | --- | --- |
-| `/resources` | SSR 首屏展示最多 30 条，整批结果保存在 Query 缓存。列表末尾距视口 300px 时优先从缓存追加，每次最多 30 条 |
-| 首页 | 预览 30 条，有更多结果时显示「→ 全部资源」 |
-| 收藏夹 | 各组直接使用收藏夹接口的结果和完成标记，标题和「→ 全部资源」链接到对应筛选 |
-| Subject | 最多 1000 条，按字幕组或发布者分组。条目预览未加载完时，每组底部显示「→ 全部资源」，与组名一样跳到按条目、类型和分组筛选的资源列表 |
-| iframe | 仅渲染静态结果，`limit` 接受 1 到 1000 的整数，默认 100。无滚动续查和状态轮询 |
-| 资源 Markdown | 保留原有分页和上下页链接 |
+| 已知版本 | `encodeResourcesCursor({ anchor: timestamp })` |
+| 未知版本 | 省略 cursor，由服务端选择版本 |
 
-HTML 请求中，旧的有效 `/resources/:page` 链接以 308 跳转到 `/resources`，保留规范化筛选，不保留原滚动位置。无效页码继续返回 404。
-`/subject/:subject/:page` 在加载数据前以 308 跳回条目页。带字幕组、发布者或其他有效资源筛选时，跳到 `/resources` 并保留筛选，条目 ID 以路径为准。例如 `/subject/624923/2?fansub=ANi` 跳到 `/resources?subject=624923&fansub=ANi`。
-站内资源链接、RSS 和 canonical 不携带续查状态。用户主动指定的 `before` 和 `after` 仍是筛选条件。
+每次首批加载使用一次资源请求。筛选链接仅携带条件，版本在查询开始时确定。
+查询期间全局版本推进时，新列表仍可展示已发出的有效响应；
+同一列表已经展示的版本则保持单调递增。
 
-## 时间边界
+单批预览通过 `loadResourcePreview()` 在刷新失败时复用同一查询的成功缓存。
+无限列表导航通过 `loadResourceList()` 使用原生 `queryClient.infiniteQuery()`。
+缓存 fresh 时复用，已知版本高于缓存列表 anchor 时以 `staleTime: 0` 重查首批。
+导航刷新失败时，若同一查询已有成功缓存，loader 使用缓存完成导航，
+页面继续订阅并展示刷新错误；Query 的错误状态和新鲜度时间保持不变。
+没有成功缓存时异常继续传播，首次错误响应仍按页面错误展示处理。
 
-1. 首批按用户条件查询。前端不传 `page`、`pageSize`、`cursor` 或 `limit`。现有 SDK 仍自动附加默认的 `page=1`，每次由 API 默认返回最多 100 条。
-2. 无限列表缓存整批资源，从最后一条已获取的资源生成 `{ before, ids }`。时间单位为毫秒，ID 只保留边界时刻已获取的资源，包含尚未展示的部分。
-3. 首次拿到 100 条后先展示 30 条。接下来两次滚动直接从缓存展开到 60、90 条。若上游还有更多结果，第四批合并缓存余下的 10 条和新请求的前 20 条。若上游已经返回全部结果，只展示缓存余量，清空后结束。
-4. 续查复用首批响应的筛选条件，把游标时间作为 `before`。上游包含边界，前端先排除已缓存的 ID，再拼接新结果。边界时间变化后丢弃旧 ID。链接和 RSS 继续使用首批筛选条件。
-5. 续查失败时保留已有列表和缓存余量并暂停自动加载，点击「重试」沿用原游标。重新加载首批成功后替换旧列表和余量。大于 100 条的静态概览仍可能需要串行读取多次。
+## 无限查询
 
-此方案没有快照隔离。单个时间点如果超过上游默认的 100 条，接口无法用 ID 继续定位。当同一时间窗口只返回已展示的记录且仍标记未完成时，前端将上界前移 1 毫秒，可能跳过该时刻未返回的记录。资源的响应时间也不能当作数据版本，页脚优先读取状态接口的时间。
+资源页使用 `useSuspenseInfiniteQuery(resourcesListQueryOptions(filter))`：
 
-### Fly 生产库实测（2026-12-27 UTC）
+```ts
+type ResourcePages = InfiniteData<ResourceResponse>;
+```
 
-按 `resources.created_at` 分组只读统计，**默认资源列表中同一时间戳最多有 30 条记录，近 30 天最多 8 条**。全表也没有任何时间戳达到 API 单次返回的 100 条上限。这批数据不会触发上述同一时间戳记录过多导致的漏查。
+共享 options 的关键配置：
 
-| 查询范围 | 记录总数 | 同一时间戳最多记录数 |
-| --- | ---: | ---: |
-| 全表（含已删除和重复记录） | 1,217,666 | 32 |
-| 默认资源列表 | 588,553 | 30 |
-| DMHY | 565,909 | 16 |
-| Mikan | 408,144 | 30 |
-| 萌番组 | 234,263 | 2 |
-| ANi | 5,044 | 30 |
+| 配置 | 规则 |
+| --- | --- |
+| `initialPageParam` | undefined，按首批规则读取当前版本 |
+| `getNextPageParam` | 返回上一批 nextCursor，null 转为 undefined |
+| `pages` | 1，普通 refetch 读取一个首批 |
+| `staleTime` | 1 分钟 |
+| `retry` | false |
 
-默认列表使用 `is_deleted = false AND duplicated_id IS NULL`。按来源查询时只排除已删除记录，按 `provider_name` 分别统计。全表的 `created_at` 均精确到毫秒或更粗，转换为 JavaScript `Date` 不会合并原本不同的时间戳。
+`pages: 1` 同时保留在 loader 与 observer options 中。
+当前 TanStack Query 5.104.5 将它用于普通 refetch 的批次数；
+滚动追加仍可保留多批数据。挂载、焦点恢复、网络恢复、失效和旁路刷新均使用这一配置。
 
-实测结果仅覆盖当时的数据。批量导入资源或调整上游返回条数后，应重新检查同一时间戳的记录数是否超过单次返回上限。
+刷新期间继续展示旧批次，成功后用新首批替换，失败时保留旧批次。
+首次请求失败也保持查询订阅，后续刷新成功即可恢复页面。
+相同 anchor 的刷新同样替换列表，以反映删除和筛选字段变化。
 
-## 缓存和交互
+续页调用 `fetchNextPage({ cancelRefetch: false })`：
 
-[查询模块](../../apps/web/src/query/animegarden.ts) 将预览和无限列表分别保存在 `['api', 'resources', 'single', filter]` 和 `['api', 'resources', 'infinite', filter]`。无限列表每批固定展示最多 30 条，缓存键仅含筛选条件，无筛选时为 `['api', 'resources', 'infinite', {}]`。`/resources` 忽略 URL 中的 `limit` 和 `cursor`，续查位置由 Infinite Query 的 `pageParams` 管理。单批预览的 `limit` 会改变返回内容，因此保留在预览缓存键里。loader 与组件共用查询配置，连续触发复用同一次请求。
+1. 使用当前列表的 nextCursor。
+2. 使用首批响应中已解析的 filter 与 limit。
+3. 检查响应 anchor 一致、nextCursor 前进。
+4. 由原生 Infinite Query 追加 pages、维护加载和错误状态。
 
-首页、Subject 和 iframe 在导航时刷新预览失败，会沿用相同筛选条件和 `limit` 下的上次成功结果。Query 保留刷新错误和原缓存时间，后续导航仍可重试。没有成功缓存时，页面沿用原有的错误处理逻辑，包括首页在周历可用时跳转到周历。
+重复触发复用进行中的请求。普通 refetch 可取消旧续页，
+迟到的旧响应由 Query 的取消机制隔离。
 
-[列表尾部](../../apps/web/src/components/Resources/load-more.tsx) 只在空闲时观察，自动请求起点至少相隔一秒。离开观察区、切换筛选和卸载时清理等待任务。浏览器不支持 IntersectionObserver 时提供手动加载入口。
+## 滚动交互
 
-Router 在站内导航时立即恢复滚动位置。这样从首页底部进入资源页或切换筛选时，新列表不会在平滑回顶过程中提前触发续查。浏览器返回仍恢复原来的阅读位置。
+`InfiniteScrollSentinel` 在列表底部注册 IntersectionObserver，rootMargin 为 `300px 0px`。
+尾部接近视口时自动加载下一批，加载结束后重新观察尾部位置。
 
-根布局每分钟在前台轮询状态。状态刷新成功后只重查已过期或显式失效的活跃空闲查询。已经追加过的列表在普通轮询、窗口聚焦和网络恢复时保留当前位置。显式失效或过期后重新导航时只刷新首批，成功后替换旧列表，失败则保留缓存供重试。
+自动请求间隔至少 1 秒：首次立即执行，后续将请求耗时计入间隔，仅等待剩余时间。
+尾部离开观察范围、筛选变化、加载状态变化、完成或卸载时清理等待任务。
+续页失败暂停自动加载，点击重试可立即重新请求。
 
-## 接入原生游标
+状态样式：
 
-当 SDK 支持 `limit` 和 `cursor` 后，在 Query 模块直接传参，让 `getNextPageParam` 读取上游 `pagination.nextCursor`。届时可移除临时的时间边界、ID 去重、前端截取和静态概览多次读取逻辑。页面、路由与滚动观察继续使用同一套接口。
+- 加载或等待：居中的蓝色旋转图标，保留“加载中”的无障碍名称。
+- 失败：居中的紧凑单行错误图标、“资源加载失败”和“重试”。
+- 完成：移除观察点。
+
+## 页面与路由
+
+| 页面 | 资源读取与展示 |
+| --- | --- |
+| `/resources` | 每批 30 条，连续滚动分页 |
+| 首页 | 单批预览；有更多结果时显示右对齐的“→ 全部资源” |
+| `/subject/:subject` | 一次最多 1000 条，按字幕组或发布者分组；分组标题链接进入资源页，预览未完整时各组显示带筛选的“→ 全部资源” |
+| `/collection/:hash` | 每个筛选项最多 100 条；有更多结果时显示“→ 全部资源” |
+| `/iframe` | loader 按 URL limit 读取一批，静态展示；limit 变化时重新加载 |
+
+Subject 概览刷新时替换整批。收藏夹以无外框分组展示，
+表格沿用 Layout 内容宽度，标题使用响应式左缩进，分组间距为 gap-12。
+
+站内资源跳转使用 `Link` 与 `getResourcesRouteLink()`。
+canonical 与资源导航仅保留筛选条件，cursor 和 limit 属于查询状态。
+
+| 旧地址 | 行为 |
+| --- | --- |
+| Web `/resources/:page` | HTML 与 Markdown 的有效页码均 308 到 `/resources`，保留规范化筛选，非法页码返回 404 |
+| Web `/subject/:subject/:page` | 有有效资源筛选时 308 到带路径条目 ID 和筛选条件的 `/resources`，否则 308 到 `/subject/:subject` |
+
+iframe 保留 className、style 和筛选参数，使用 loader 数据静态渲染。
+默认展示 100 条，limit 范围为 1 到 1000。
+
+## 实现入口
+
+| 职责 | 位置 |
+| --- | --- |
+| 版本、单批、无限查询 | `apps/web/src/query/animegarden.ts` |
+| API server functions | `apps/web/src/query/proxy.ts` |
+| QueryClient 生命周期 | `apps/web/src/router.tsx` |
+| 状态轮询 | `apps/web/src/routes/__root.tsx` |
+| 资源页 loader 与订阅 | `apps/web/src/routes/resources/index.tsx` |
+| 滚动触发与预览链接 | `apps/web/src/components/Resources/load-more.tsx` |
+| HTTP 缓存 | [前端性能与缓存](./performance.md) |
+| 交互事件 | [Umami 埋点](./umami-tracking.md) |

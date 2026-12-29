@@ -11,7 +11,6 @@ import {
   createRouter
 } from '@tanstack/react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { DefaultPageSize } from '@animegarden/client';
 
 const { fetchResourcesFn, setCacheControl, setErrorResponse } = vi.hoisted(() => ({
   fetchResourcesFn: vi.fn(),
@@ -54,8 +53,9 @@ it('renders a single static iframe batch without observing or refetching the res
       }
     ],
     pagination: {
-      page: 1,
-      pageSize: 100,
+      anchor: timestamp.getTime(),
+      limit: 1,
+      nextCursor: 'next',
       complete: false
     },
     filter: { types: ['动画'] },
@@ -72,6 +72,7 @@ it('renders a single static iframe batch without observing or refetching the res
     const data = await loader({ context: { queryClient }, location: { href } });
     expect(fetchResourcesFn).toHaveBeenCalledOnce();
     expect(fetchResourcesFn.mock.calls[0][0].data.filter).toEqual({
+      limit: 1,
       types: ['动画']
     });
     const rootRoute = createRootRoute({ component: Outlet });
@@ -120,14 +121,14 @@ it('renders a single static iframe batch without observing or refetching the res
 });
 
 it.each([undefined, '50', '100'])(
-  'uses the requested limit %s or the API default',
+  'uses the requested limit %s or the existing embed default',
   async (limit) => {
-    const expected = limit === undefined ? DefaultPageSize : Number(limit);
+    const expected = limit === undefined ? 100 : Number(limit);
     const queryClient = new QueryClient();
     fetchResourcesFn.mockResolvedValue({
       ok: true,
-      resources: Array.from({ length: DefaultPageSize }, (_, id) => ({ id })),
-      pagination: { page: 1, pageSize: DefaultPageSize, complete: true },
+      resources: Array.from({ length: expected }, (_, id) => ({ id })),
+      pagination: { anchor: 1, limit: expected, nextCursor: null, complete: true },
       filter: {},
       timestamp: new Date(0),
       error: undefined
@@ -138,7 +139,7 @@ it.each([undefined, '50', '100'])(
         location: { href: `http://localhost/iframe${limit === undefined ? '' : `?limit=${limit}`}` }
       });
       expect(fetchResourcesFn).toHaveBeenCalledOnce();
-      expect(fetchResourcesFn.mock.calls[0][0].data.filter).toEqual({});
+      expect(fetchResourcesFn.mock.calls[0][0].data.filter).toEqual({ limit: expected });
       expect(data.resources).toHaveLength(expected);
     } finally {
       queryClient.clear();

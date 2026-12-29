@@ -108,7 +108,7 @@ it.each(['focus', 'reconnect', 'poll', 'cache'])(
       const response = {
         ok: true as const,
         resources: [],
-        pagination: { page: 1, pageSize: 100, complete: true },
+        pagination: { anchor: 1, limit: 30, nextCursor: null, complete: true },
         filter: {},
         timestamp: new Date(anchor),
         error: undefined
@@ -170,7 +170,7 @@ it('navigates back to a cached list during an outage and keeps its query subscri
   const response = {
     ok: true,
     resources: [{ title: 'Cached episode' }],
-    pagination: { page: 1, pageSize: 100, complete: true },
+    pagination: { anchor: 1, limit: 30, nextCursor: null, complete: true },
     filter: {},
     timestamp: new Date(anchor),
     error: undefined

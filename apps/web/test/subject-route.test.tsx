@@ -10,6 +10,7 @@ import {
   createRoute,
   createRouter
 } from '@tanstack/react-router';
+import { decodeResourcesCursor } from '@animegarden/shared';
 import { expect, it, vi } from 'vitest';
 
 const { fetchResourcesFn, setCacheControl, setErrorResponse } = vi.hoisted(() => ({
@@ -63,8 +64,9 @@ it('links incomplete groups to their filtered lists without scroll loading', asy
       { ...resource, id: 2, providerId: '2', title: 'Episode 02' }
     ],
     pagination: {
-      page: 1,
-      pageSize: 100,
+      anchor: timestamp.getTime(),
+      limit: 1000,
+      nextCursor: null,
       complete: true
     },
     filter: { subjects: [42], types: ['动画', '合集'] },
@@ -99,6 +101,7 @@ it('links incomplete groups to their filtered lists without scroll loading', asy
     expect(fetchResourcesFn).toHaveBeenCalledOnce();
     expect(fetchResourcesFn.mock.calls[0][0].data.filter).toEqual({
       subject: 42,
+      limit: 1000,
       types: ['动画', '合集']
     });
     const rootRoute = createRootRoute({ component: Outlet });
@@ -145,7 +148,10 @@ it('links incomplete groups to their filtered lists without scroll loading', asy
     await act(async () => {
       queryClient.setQueryData(resourcesQueryOptions(data.requestedFilter).queryKey, (current) =>
         current?.ok
-          ? { ...current, pagination: { ...current.pagination, complete: false } }
+          ? {
+              ...current,
+              pagination: { ...current.pagination, nextCursor: 'next', complete: false }
+            }
           : current
       );
       await new Promise((resolve) => setTimeout(resolve, 10));
@@ -171,7 +177,9 @@ it('links incomplete groups to their filtered lists without scroll loading', asy
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
     expect(fetchResourcesFn).toHaveBeenCalledTimes(2);
-    expect(fetchResourcesFn.mock.calls[1][0].data.filter.cursor).toBeUndefined();
+    expect(decodeResourcesCursor(fetchResourcesFn.mock.calls[1][0].data.filter.cursor)).toEqual({
+      anchor: timestamp.getTime()
+    });
     expect(container.textContent).toContain('Episode 03');
     expect(container.textContent).not.toContain('Episode 01');
     expect(container.textContent).not.toContain('全部资源');

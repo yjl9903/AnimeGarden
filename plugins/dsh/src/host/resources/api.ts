@@ -11,7 +11,6 @@
 import type {
   ClientFailure,
   FetchResourcesOptions,
-  PaginationResult,
   ResolvedFilterOptions,
   Resource
 } from '@animegarden/client';
@@ -24,7 +23,7 @@ import { toBaseURL } from '../shared/utils';
 import { toResourceDisplay } from '../../shared/resource';
 import { REQUEST_TIMEOUT_MS } from '../shared/constants';
 
-import type { FetchRequest, ToolFilter, ToolResource } from './types';
+import type { FetchRequest, ToolFilter, ToolPagination, ToolResource } from './types';
 
 /**
  * Turn a client failure result into a readable tool error. Cancellation stays
@@ -61,16 +60,14 @@ export async function searchResources(
   signal: AbortSignal | undefined
 ): Promise<{
   resources: Resource[];
-  pagination: PaginationResult;
+  pagination: ToolPagination;
   filter: ResolvedFilterOptions | undefined;
   timestamp: Date;
 }> {
   const filters = request.filters;
   const requestOptions: FetchResourcesOptions = {
     baseURL: toBaseURL(options.baseURL),
-    // The tool names the result count `limit`; the client option is `pageSize`.
-    // `page` is omitted because the tool always reads the first result set.
-    pageSize: request.limit,
+    limit: request.limit,
     search: filters.search,
     include: filters.include,
     keywords: filters.keywords,
@@ -102,7 +99,12 @@ export async function searchResources(
 
   return {
     resources: result.resources,
-    pagination: result.pagination,
+    // The tool only reads the first batch. Preserve its existing output schema.
+    pagination: {
+      page: 1,
+      pageSize: result.pagination.limit,
+      complete: result.pagination.complete
+    },
     filter: result.filter,
     timestamp: result.timestamp
   };

@@ -136,7 +136,7 @@ Canonical、robots、分享图、Open Graph、Twitter Card 和 JSON-LD 仅由 `b
 不写入 Markdown frontmatter。
 
 `/anime` 的 HTML 会跳转到当前季度；Markdown 会直接返回当前季度内容，title 和 description 使用跳转
-目标 `/calendar/:season` 的配置。`/resources` 返回首批内容，HTML 的旧页码链接以 308 跳转到相应筛选的列表入口。Markdown 保留原有的分页链接。
+目标 `/calendar/:season` 的配置。`/resources` 返回首批内容，HTML 和 Markdown 的有效旧页码链接均以 308 跳转到相应筛选的列表入口。
 
 ### 图标配置
 
@@ -381,8 +381,7 @@ Subject 页面：
 - Subject 单筛选只有在 Subject 数据成功加载时才 canonical 到 `/subject/:id`；这是无结果规则的唯一例外。
 - Subject 与字幕组或发布者组合时使用当前 Resources URL 作为 self-canonical，不 canonical 到 Subject
   页面。
-- 页码大于 1 的页面设置 `noindex,follow` 并保持各自的 self-canonical；同一筛选序列允许复用
-  description。
+- 资源列表的 canonical 仅保留筛选条件，省略 cursor 和 limit。
 
 详情页面：
 

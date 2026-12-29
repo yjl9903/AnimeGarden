@@ -5,7 +5,7 @@ const { fetchResourcesFn, setCacheControl, setErrorResponse } = vi.hoisted(() =>
   fetchResourcesFn: vi.fn().mockResolvedValue({
     ok: true,
     resources: [],
-    pagination: { page: 1, pageSize: 100, complete: true },
+    pagination: { anchor: 1, limit: 30, nextCursor: null, complete: true },
     timestamp: new Date('2026-07-01T00:00:00.000Z'),
     error: undefined
   }),
@@ -162,7 +162,7 @@ describe('index route loader', () => {
 
     expect(fetchResourcesFn).toHaveBeenCalledWith({
       data: {
-        filter: { types: ['动画', '合集'], preset: 'bangumi' },
+        filter: { types: ['动画', '合集'], preset: 'bangumi', limit: 30 },
         timeout: 5000
       },
       signal: undefined
