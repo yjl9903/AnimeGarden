@@ -261,14 +261,14 @@ importers:
         specifier: 3.1197.0
         version: 3.1197.0
       '@hono/mcp':
-        specifier: 0.4.4
-        version: 0.4.4(@modelcontextprotocol/sdk@1.32.3(supports-color@10.2.2)(zod@3.25.76))(hono-rate-limiter@0.5.4(hono@5.0.6))(hono@5.0.6)(zod@3.25.76)
+        specifier: 0.4.5
+        version: 0.4.5(@modelcontextprotocol/sdk@1.32.3(supports-color@10.2.2)(zod@3.25.76))(hono-rate-limiter@0.5.4(hono@5.0.7))(hono@5.0.7)(zod@3.25.76)
       '@hono/node-server':
         specifier: 2.2.0
-        version: 2.2.0(hono@5.0.6)
+        version: 2.2.0(hono@5.0.7)
       '@hono/zod-validator':
         specifier: 0.9.3
-        version: 0.9.3(hono@5.0.6)(zod@3.25.76)
+        version: 0.9.3(hono@5.0.7)(zod@3.25.76)
       '@modelcontextprotocol/sdk':
         specifier: 1.32.3
         version: 1.32.3(supports-color@10.2.2)(zod@3.25.76)
@@ -309,8 +309,8 @@ importers:
         specifier: 1.48.1
         version: 1.48.1(supports-color@10.2.2)
       hono:
-        specifier: 5.0.6
-        version: 5.0.6
+        specifier: 5.0.7
+        version: 5.0.7
       ioredis:
         specifier: 6.2.0
         version: 6.2.0(supports-color@10.2.2)
@@ -361,7 +361,7 @@ importers:
         version: 0.11.0
       '@hono/node-server':
         specifier: 2.2.0
-        version: 2.2.0(hono@5.0.6)
+        version: 2.2.0(hono@5.0.7)
       '@onekuma/preset.css':
         specifier: 0.1.11
         version: 0.1.11
@@ -432,8 +432,8 @@ importers:
         specifier: 5.12.2
         version: 5.12.2
       hono:
-        specifier: 5.0.6
-        version: 5.0.6
+        specifier: 5.0.7
+        version: 5.0.7
       idb:
         specifier: 8.0.4
         version: 8.0.4
@@ -1956,8 +1956,8 @@ packages:
   '@grammyjs/types@5.2.0':
     resolution: {integrity: sha512-URnzUV3rBEkEtsHz/+/na8uDJS45eD0vXGM73Ucps2nKpdVfhT4+EyYV8lDftazVRoWN2mT2hjMzMEbSPURBhA==}
 
-  '@hono/mcp@0.4.4':
-    resolution: {integrity: sha512-4E0kMgLJAj2DNq3qMAeVU9bzZJqPvk+ShoDKMTL0aOUDUJg//DNS+6aKwTgRBrgSWZ3yFdGBqU9DLSpU5KrDBg==}
+  '@hono/mcp@0.4.5':
+    resolution: {integrity: sha512-7+sd/rpByQyIxoxQZBZTUL8PcaFkdxWNgX9BIT5unSALXidQiAH7Urpwg/U6RfUpjc0ThkJ7N9FmgJTKDzIqRg==}
     peerDependencies:
       '@modelcontextprotocol/sdk': ^1.32.2
       hono: '*'
@@ -5244,8 +5244,8 @@ packages:
     resolution: {integrity: sha512-p981GJXImXdtToFBi2P9SiopUeDDqGiFYj/J29F0bNw9QiiTS/pyU5MwA2VhJCOdg0BD9rCamVrxVSv23PxPeg==}
     engines: {node: '>=16.9.0'}
 
-  hono@5.0.6:
-    resolution: {integrity: sha512-1mYlei4WmYX7vg/+hN1Ok4MLmC2U6quQBOG4xBfwVIuAzmfWMckdF8N7oNqRNZrsGLF7iuhMvvxt660gf/C5SQ==}
+  hono@5.0.7:
+    resolution: {integrity: sha512-YZ0M/t5liB3gN9ik2qzVucEixBVRT/Yv3RL4WrQH+LHD1Bkxk3GKaHJ+eAj+4LtLq+2rA1Ce2tsaO2pNW3e5nQ==}
     engines: {node: '>=22.12.0'}
 
   hookable@5.5.3:
@@ -8877,11 +8877,11 @@ snapshots:
 
   '@grammyjs/types@5.2.0': {}
 
-  '@hono/mcp@0.4.4(@modelcontextprotocol/sdk@1.32.3(supports-color@10.2.2)(zod@3.25.76))(hono-rate-limiter@0.5.4(hono@5.0.6))(hono@5.0.6)(zod@3.25.76)':
+  '@hono/mcp@0.4.5(@modelcontextprotocol/sdk@1.32.3(supports-color@10.2.2)(zod@3.25.76))(hono-rate-limiter@0.5.4(hono@5.0.7))(hono@5.0.7)(zod@3.25.76)':
     dependencies:
       '@modelcontextprotocol/sdk': 1.32.3(supports-color@10.2.2)(zod@3.25.76)
-      hono: 5.0.6
-      hono-rate-limiter: 0.5.4(hono@5.0.6)
+      hono: 5.0.7
+      hono-rate-limiter: 0.5.4(hono@5.0.7)
       pkce-challenge: 5.0.1
       zod: 3.25.76
 
@@ -8889,13 +8889,13 @@ snapshots:
     dependencies:
       hono: 4.13.24
 
-  '@hono/node-server@2.2.0(hono@5.0.6)':
+  '@hono/node-server@2.2.0(hono@5.0.7)':
     dependencies:
-      hono: 5.0.6
+      hono: 5.0.7
 
-  '@hono/zod-validator@0.9.3(hono@5.0.6)(zod@3.25.76)':
+  '@hono/zod-validator@0.9.3(hono@5.0.7)(zod@3.25.76)':
     dependencies:
-      hono: 5.0.6
+      hono: 5.0.7
       zod: 3.25.76
 
   '@iconify-json/ant-design@1.2.9':
@@ -12549,13 +12549,13 @@ snapshots:
 
   highlightjs-vue@1.0.0: {}
 
-  hono-rate-limiter@0.5.4(hono@5.0.6):
+  hono-rate-limiter@0.5.4(hono@5.0.7):
     dependencies:
-      hono: 5.0.6
+      hono: 5.0.7
 
   hono@4.13.24: {}
 
-  hono@5.0.6: {}
+  hono@5.0.7: {}
 
   hookable@5.5.3: {}
 
