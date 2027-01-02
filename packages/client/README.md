@@ -64,8 +64,8 @@ A successful `fetchResources()` result contains these fields:
 | --- | --- |
 | `ok` | `true` if the request succeeded. |
 | `resources` | Matching resources sorted from newest to oldest. |
-| `pagination` | The last fetched page number `page` and page size `pageSize`; `complete: true` means there is no next page. |
-| `filter` | The filters actually used by the server after parsing. |
+| `pagination` | With `count`, `page` is the logical batch number and `pageSize` is the regular request size. `complete: true` means there are no more matches. |
+| `filter` | The filters resolved by the server for the first request. |
 | `timestamp` | The first successful response time. |
 
 ## Credits

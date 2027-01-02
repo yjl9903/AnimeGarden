@@ -41,14 +41,27 @@ if (result.ok) {
 }
 ```
 
-SDK 使用 `count` 连续请求多页时，`resources` 累积各页资源，`pagination` 描述最后一次成功取得的页。
-请求达到指定 `count` 后可能停止，此时 `pagination.complete` 仍可能为 `false`。
-多页模式默认按 `MaxRequestPageSize`（1000）作为每页条数拉取，以减少请求次数；
-若显式传入 `pageSize`，该值会被尊重而不会被覆盖，返回的 `pagination.pageSize` 与请求一致。
-失败时的部分结果约定见[错误模型](./error-model.md)。
+### SDK 连续拉取
 
-服务端要求 `page × pageSize <= 1000`，超过上限返回 HTTP 400。每页 100 条时最多请求第 10 页，
-每页 1000 条时只能请求第 1 页。SDK 的 `count: -1` 也受此限制，匹配资源过多时应缩小筛选范围。
+服务端要求每个请求满足 `page × pageSize <= 1000`，超出时返回 HTTP 400。这个限制仍适用于
+单页查询和显式指定的起始页。要获取超过 1000 条资源，直接使用 `count`，无需自行递增页码。
+
+```ts
+const result = await fetchResources({ subject: 1234, count: -1 });
+```
+
+- 省略 `count` 时只查一页。`count: -1` 查完所有匹配资源。正数表示累计去重后的目标条数，
+  达到目标后保留整个末批，因此结果可能多于目标，`pagination.complete` 也可能仍为 `false`。
+  `count: 0` 只读取首批元数据，返回空资源列表。
+- 自动拉取默认每批 1000 条。首批使用调用方的筛选条件和起始页。续查使用上一批最旧的
+  `createdAt` 作为包含边界的 `before`，始终从这个时间窗口的第一页读取，按 `href` 去重。
+  `filter` 和 `timestamp` 保留首批响应值。
+- `pagination.page` 和 `progress` 的 `page` 从起始页开始，只有新增资源才推进批次编号。
+  `progress` 中的 `url` 和 `searchParams` 对应实际请求。失败保留部分结果，详见[错误模型](./error-model.md)。
+- 显式 `pageSize` 控制常规批次大小。如果整批都在同一毫秒，下一批扩大到 1000 条，
+  同时读取该毫秒和更早的资源。如果同一毫秒已经读满 1000 条，`before` 前移 1 毫秒。
+  旧接口没有快照隔离，同一毫秒超过 1000 条时可能漏掉超出的记录。
+  [生产库统计](../web/resources-pagination.md#时间边界)记录了实际的时间戳分布。
 
 ## 收藏夹查询
 
@@ -65,8 +78,7 @@ type CollectionResourcePage = {
 每个筛选条件默认查询第 `1` 页，每页最多 `1000` 条。收藏夹接口没有新增 `page` 或 `pageSize`
 入参，也没有与 `resources` 同级的 `complete` 字段。
 
-需要更多资源时，可复用 `filters[i].searchParams`，按时间范围拆分后分别从第 1 页查询
-`/resources`。直接以 `pageSize: 1000` 请求第 2 页会超过分页上限。
+需要更多资源时，可复用 `filters[i].searchParams` 中的筛选条件，调用 `fetchResources({ ...filter, count: -1 })`。
 
 客户端 `CollectionFilter` 的查询结果态也使用 `resources` 和 `pagination`。
 这两个字段属于查询结果元数据，提交收藏夹以及计算收藏夹哈希时均会排除，不属于保存的筛选条件。

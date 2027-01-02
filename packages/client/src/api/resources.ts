@@ -12,7 +12,7 @@ import {
   toClientFailure
 } from '../error';
 import { stringifyURLSearch } from '../resolver';
-import { DefaultPageSize, MaxRequestPageSize } from '../constants';
+import { MaxRequestPageSize } from '../constants';
 
 import {
   isPaginationPayload,
@@ -20,7 +20,6 @@ import {
   normalizeResourcePayload
 } from './validation';
 import { fetchAPI } from './base';
-import { toRequestError } from './request-error';
 
 export type { PaginationResult } from '../types';
 
@@ -41,117 +40,84 @@ export type FetchResourcesResult<T extends FetchResourcesOptions> =
     });
 
 /**
- * Fetch resources list data from anime garden
+ * Fetch one page, or accumulate matching resources using inclusive time windows for count queries.
  */
 export async function fetchResources<T extends FetchResourcesOptions = FetchResourcesOptions>(
   options: T = {} as T
 ): Promise<FetchResourcesResult<T>> {
-  const searchParams = stringifyURLSearch(options);
-
-  // Enable tracker
-  if (options.tracker) {
-    searchParams.set('tracker', 'true');
-  }
-  // Enable metadata
-  if (options.metadata) {
-    searchParams.set('metadata', 'true');
-  }
-
-  const {
-    once, // Only fetch one page
-    count // Fetch resources count
-  } =
-    options.count !== undefined && options.count !== null
-      ? // Prefer the original count or -1 for inf
-        { count: options.count < 0 ? Number.MAX_SAFE_INTEGER : options.count, once: false }
-      : { count: options.pageSize ?? DefaultPageSize, once: true };
-
-  const startPage = options.page ?? 1;
-
-  // Fetch multiple pages
-  // Respect an explicitly provided pageSize; otherwise request the maximum
-  // page size to reduce the number of requests
-  if (!once && options.pageSize === undefined) {
-    searchParams.set('pageSize', '' + MaxRequestPageSize);
+  const params = stringifyURLSearch(options);
+  const { count } = options;
+  let page = options.page ?? 1;
+  params.set('page', String(page));
+  if (options.tracker) params.set('tracker', 'true');
+  if (options.metadata) params.set('metadata', 'true');
+  if (count != null && options.pageSize === undefined) {
+    params.set('pageSize', String(MaxRequestPageSize));
   }
 
-  const map = new Map<string, Resource<T>>();
-  let timestamp: Date | undefined = undefined;
-  let pagination: PaginationResult | undefined = undefined;
-  let filter: ResolvedFilterOptions | undefined = undefined;
-  let failure: ClientFailure | undefined;
+  const seen = new Set<string>();
+  const resources: Resource<T>[] = [];
+  let first: ResourcesData<T> | undefined;
 
-  for (let page = startPage; map.size < count && !pagination?.complete; page++) {
-    if (options.signal?.aborted) {
-      failure = toClientFailure(
-        toRequestError('Request aborted', options.signal.reason, options.signal)
-      );
-      break;
-    }
-
-    let resp: Awaited<ReturnType<typeof fetchPage<T>>>;
+  while (true) {
+    let batch: ResourcesData<T>;
     try {
-      resp = await fetchPage(page, searchParams, options);
-    } catch (currentError) {
-      failure = toClientFailure(currentError);
-      break;
-    }
-
-    timestamp ??= resp.timestamp;
-    pagination = resp.pagination;
-    filter = resp.filter;
-
-    // No new resources
-    if (resp.resources.length === 0) {
-      break;
-    }
-
-    const newRes = [];
-    for (const r of resp.resources) {
-      if (!map.has(r.href)) {
-        map.set(r.href, r);
-        newRes.push(r);
+      batch = await fetchPage(params, options);
+      const before = Number(params.get('before'));
+      if (first && batch.resources.some((r) => r.createdAt.getTime() > before)) {
+        throw AnimeGardenError.fromInvalidResponse('Upstream ignored the resource cursor', batch);
       }
+    } catch (error) {
+      return {
+        ...toClientFailure(error),
+        resources,
+        pagination: first?.pagination,
+        filter: first?.filter,
+        timestamp: first?.timestamp
+      };
     }
 
-    // Progress callbacks are application code; their exceptions must remain visible to callers.
-    await options.progress?.(newRes, {
-      url: searchParams.toString(),
-      searchParams,
-      page
-    });
+    first ??= batch;
+    first.pagination.complete = batch.pagination.complete || !batch.resources.length;
+    if (!batch.resources.length || count === 0 || Number.isNaN(count)) break;
 
-    if (once) {
-      break;
+    // The API includes the boundary, so a continuation can repeat resources.
+    const delta: Resource<T>[] = [];
+    for (const row of batch.resources) {
+      if (seen.has(row.href)) continue;
+      seen.add(row.href);
+      delta.push(row);
     }
+    if (delta.length) {
+      resources.push(...delta);
+      if (count != null) first.pagination.page = page;
+      await options.progress?.(delta, {
+        page,
+        url: params.toString(),
+        searchParams: new URLSearchParams(params)
+      });
+      page++;
+    }
+    if (count == null || batch.pagination.complete) break;
+    if (count > 0 && resources.length >= count) break;
+
+    // Widen a window filled by a single timestamp before stepping past that millisecond.
+    const oldest = batch.resources.at(-1)!.createdAt.getTime();
+    const tied = batch.resources[0]!.createdAt.getTime() === oldest;
+    const full = batch.pagination.pageSize === MaxRequestPageSize;
+    params.delete('page');
+    params.set('before', String(tied && full ? oldest - 1 : oldest));
+    params.set('pageSize', String(tied && !full ? MaxRequestPageSize : first.pagination.pageSize));
   }
 
-  if (!failure) {
-    return {
-      ok: true,
-      resources: uniq([...map.values()]),
-      pagination: pagination as PaginationResult,
-      filter: filter as ResolvedFilterOptions,
-      timestamp: timestamp as Date
-    };
-  }
-
-  return {
-    ...failure,
-    resources: uniq([...map.values()]),
-    pagination,
-    filter,
-    timestamp
-  };
+  resources.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  return { ok: true, ...first, resources };
 }
 
 async function fetchPage<T extends FetchResourcesOptions = FetchResourcesOptions>(
-  page: number,
   searchParams: URLSearchParams,
   options: T
-) {
-  searchParams.set('page', '' + page);
-
+): Promise<ResourcesData<T>> {
   const r = await fetchAPI<any>('resources?' + searchParams.toString(), undefined, options);
   if (
     r &&
@@ -175,14 +141,4 @@ async function fetchPage<T extends FetchResourcesOptions = FetchResourcesOptions
       r
     );
   }
-}
-
-function uniq<T extends FetchResourcesOptions = FetchResourcesOptions>(resources: Resource<T>[]) {
-  const map = new Map<string, Resource<T>>();
-  for (const r of resources) {
-    if (!map.has(r.href)) {
-      map.set(r.href, r);
-    }
-  }
-  return [...map.values()].sort((lhs, rhs) => rhs.createdAt.getTime() - lhs.createdAt.getTime());
 }

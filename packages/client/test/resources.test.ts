@@ -39,20 +39,30 @@ function createResourcesResponse(resources: Array<ReturnType<typeof createResour
   };
 }
 
-/** A fetch mock echoing the requested page and pageSize, like the real server. */
-function createPaginatedFetchMock() {
+const newest = Date.parse('2026-05-08T00:00:00.000Z');
+
+/** Model the production offset cap and inclusive, newest-first time filtering. */
+function createPaginatedFetchMock(total = 150, ties = 1) {
+  const rows = Array.from({ length: total }, (_, i) => ({
+    ...createResource(i + 1),
+    createdAt: new Date(newest - Math.floor(i / ties)).toISOString()
+  }));
   return vi.fn(async (input: unknown) => {
-    const url = new URL(String(input));
-    const page = Number(url.searchParams.get('page') ?? '1');
-    const pageSize = Number(url.searchParams.get('pageSize') ?? '100');
-    const resources = Array.from({ length: pageSize }, (_, index) =>
-      createResource((page - 1) * pageSize + index + 1)
-    );
+    const params = new URL(String(input)).searchParams;
+    const page = Number(params.get('page') ?? 1);
+    const pageSize = Number(params.get('pageSize') ?? 100);
+    if (page * pageSize > 1000) return new Response(null, { status: 400 });
+    const before = Number(params.get('before') ?? Infinity);
+    const after = Number(params.get('after') ?? -Infinity);
+    const matches = rows.filter((row) => {
+      const time = Date.parse(row.createdAt);
+      return time <= before && time >= after;
+    });
     return Response.json({
-      resources,
-      pagination: { page, pageSize, complete: false },
-      filter: {},
-      timestamp: '2026-05-08T00:00:00.000Z'
+      resources: matches.slice((page - 1) * pageSize, page * pageSize),
+      pagination: { page, pageSize, complete: matches.length <= page * pageSize },
+      filter: params.has('before') ? { before: new Date(before) } : {},
+      timestamp: new Date(newest)
     });
   });
 }
@@ -259,6 +269,133 @@ describe('fetchResources', () => {
     ).rejects.toBe(callbackError);
   });
 
+  it('fetches all results past the offset cap, keeping ties, filters and progress snapshots', async () => {
+    const fetch = createPaginatedFetchMock(2103, 3);
+    const pages: URLSearchParams[] = [];
+    const ids: number[] = [];
+    const result = await fetchResources({
+      fetch,
+      baseURL: 'https://example.com/',
+      count: -1,
+      before: new Date(newest),
+      after: new Date(newest - 700),
+      provider: 'dmhy',
+      metadata: true,
+      tracker: true,
+      progress(delta, { page, searchParams, url }) {
+        expect(page).toBe(pages.length + 1);
+        expect(searchParams.toString()).toBe(url);
+        pages.push(searchParams);
+        ids.push(...delta.map((r) => r.id));
+      }
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      pagination: { page: 3, pageSize: 1000, complete: true },
+      filter: { before: new Date(newest) }
+    });
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(ids).toEqual(Array.from({ length: 2103 }, (_, i) => i + 1));
+    expect(result.resources.map((r) => r.id)).toEqual(ids);
+    expect(pages.map((p) => Number(p.get('before')))).toEqual([newest, newest - 333, newest - 666]);
+    for (const params of pages) {
+      expect(Object.fromEntries(params)).toMatchObject({
+        after: String(newest - 700),
+        provider: 'dmhy',
+        metadata: 'true',
+        tracker: 'true',
+        pageSize: '1000'
+      });
+    }
+  });
+
+  it('recovers ties wider than an explicit page without skipping the next millisecond', async () => {
+    const fetch = createPaginatedFetchMock(7, 5);
+    const deltas: number[][] = [];
+    const result = await fetchResources({
+      fetch,
+      baseURL: 'https://example.com/',
+      pageSize: 2,
+      count: -1,
+      progress(delta) {
+        deltas.push(delta.map((r) => r.id));
+      }
+    });
+
+    expect(deltas).toEqual([
+      [1, 2],
+      [3, 4, 5, 6, 7]
+    ]);
+    expect(result).toMatchObject({
+      ok: true,
+      pagination: { page: 2, pageSize: 2, complete: true }
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const params = new URL(String(fetch.mock.calls[1][0])).searchParams;
+    expect(params.get('before')).toBe(String(newest));
+    expect(params.has('after')).toBe(false);
+  });
+
+  it('advances past a full timestamp and only reports batches with new rows', async () => {
+    const fetch = createPaginatedFetchMock(1001, 1000);
+    const progress = vi.fn();
+    const result = await fetchResources({
+      fetch,
+      baseURL: 'https://example.com/',
+      count: -1,
+      progress
+    });
+    expect(result.resources).toHaveLength(1001);
+    expect(result.pagination?.complete).toBe(true);
+    expect(progress).toHaveBeenCalledTimes(2);
+    expect(new URL(String(fetch.mock.calls[1][0])).searchParams.get('before')).toBe(
+      String(newest - 1)
+    );
+  });
+
+  it('returns metadata for a zero count without reporting resources', async () => {
+    const fetch = createPaginatedFetchMock();
+    const progress = vi.fn();
+    const result = await fetchResources({
+      fetch,
+      baseURL: 'https://example.com/',
+      count: 0,
+      progress
+    });
+    expect(result).toMatchObject({ ok: true, resources: [], filter: {}, pagination: { page: 1 } });
+    expect(progress).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps explicit single-page queries and applies a starting offset only once', async () => {
+    const fetch = createPaginatedFetchMock(32);
+    const options = { fetch, baseURL: 'https://example.com/', page: 3, pageSize: 10 };
+    const one = await fetchResources(options);
+    expect(one.resources.map((r) => r.id)).toEqual([21, 22, 23, 24, 25, 26, 27, 28, 29, 30]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const all = await fetchResources({ ...options, count: -1 });
+    expect(all.resources.map((r) => r.id)).toEqual([
+      21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32
+    ]);
+    expect(all.pagination).toEqual({ page: 4, pageSize: 10, complete: true });
+  });
+
+  it('fails with partial results if the upstream ignores before', async () => {
+    const fetch = vi.fn(async () =>
+      Response.json(
+        createResourcesResponse([
+          createResource(1),
+          { ...createResource(2), createdAt: new Date(newest - 1).toISOString() }
+        ])
+      )
+    );
+    const result = await fetchResources({ fetch, baseURL: 'https://example.com/', count: -1 });
+    expect(result).toMatchObject({ ok: false, code: 'INVALID_RESPONSE', pagination: { page: 1 } });
+    expect(result.resources).toHaveLength(2);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it('respects an explicit pageSize across multi-page requests', async () => {
     const fetch = createPaginatedFetchMock();
 
@@ -270,10 +407,16 @@ describe('fetchResources', () => {
     });
 
     expect(result.ok).toBe(true);
-    // 100 resources at 30 per page require 4 page requests
+    // Each continuation overlaps one row with the previous window.
     expect(fetch).toHaveBeenCalledTimes(4);
     const pages = fetch.mock.calls.map((call) => new URL(String(call[0])).searchParams);
-    expect(pages.map((params) => params.get('page'))).toEqual(['1', '2', '3', '4']);
+    expect(pages.map((params) => params.get('page') ?? '1')).toEqual(['1', '1', '1', '1']);
+    expect(pages.map((params) => params.get('before'))).toEqual([
+      null,
+      String(newest - 29),
+      String(newest - 58),
+      String(newest - 87)
+    ]);
     for (const params of pages) {
       expect(params.get('pageSize')).toBe('30');
     }

@@ -194,8 +194,8 @@ export type FetchResourcesOptions = PaginationOptions &
   PresetOptions &
   FetchOptions & {
     /**
-     * Query count resources
-     * -1 to fetch all the matched resource
+     * Accumulate whole batches until at least this many distinct resources are collected.
+     * Use -1 for all matches. Omit this option for a single page.
      */
     count?: number;
 
@@ -214,7 +214,8 @@ export type FetchResourcesOptions = PaginationOptions &
     metadata?: boolean;
 
     /**
-     * Progress callback when querying multiple pages
+     * Called once per non-empty delta. With count, page is the logical batch number
+     * and searchParams describes the actual request, including any time boundary.
      */
     progress?: (
       delta: Resource[],
@@ -226,7 +227,7 @@ export type FetchResourceDetailOptions = FetchOptions & {};
 
 export type PaginationOptions = {
   /**
-   * Query the specified page
+   * Starting page. Automatic continuation uses the oldest publication time.
    *
    * @default 1
    */
