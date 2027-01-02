@@ -32,6 +32,18 @@ export const loader = async ({
   ]);
   const data = infiniteData.pages[0];
 
+  if (!data) {
+    await setErrorResponse(500);
+    return {
+      hasResults: false,
+      requestedFilter,
+      filter: requestedFilter,
+      subjects: Object.fromEntries(
+        subjectResponses.flatMap(({ subject }) => (subject ? [[subject.id, subject]] : []))
+      )
+    };
+  }
+
   if (data.error) console.error(location.href, data.error);
   if (!data.ok) await setErrorResponse(500);
   else await setCacheControl(ResponseCacheControl.List);

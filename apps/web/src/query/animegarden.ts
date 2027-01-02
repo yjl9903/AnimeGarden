@@ -152,6 +152,21 @@ async function readResourceWindow(
 ): Promise<ResourceResponse> {
   const request = cursor ? { ...filter, before: new Date(cursor.before) } : filter;
   const data = await backend.fetchResourcesFn({ data: { filter: request, timeout }, signal });
+  // Non-serialized JSON error responses from /_serverFn resolve to undefined on the client.
+  if (!data) {
+    return {
+      ok: false,
+      code: 'INVALID_RESPONSE' as const,
+      resources: [],
+      pagination: undefined,
+      filter: undefined,
+      timestamp: undefined,
+      error: {
+        name: 'Error',
+        message: 'Unexpected empty response from resources server function.'
+      }
+    };
+  }
   if (!data.ok) return data;
 
   const rows = data.resources;

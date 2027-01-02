@@ -567,3 +567,14 @@ describe('resource list refresh and continuation', () => {
     unsubscribe();
   });
 });
+
+describe('undefined serverFn response guard', () => {
+  it('returns INVALID_RESPONSE instead of throwing when fetchResourcesFn resolves to undefined', async () => {
+    const cache = client();
+    fetchResourcesFn.mockResolvedValueOnce(undefined);
+    const result = await cache.query(resourcesQueryOptions(filter));
+    expect(result.ok).toBe(false);
+    expect(result.code).toBe('INVALID_RESPONSE');
+    expect(result.resources).toEqual([]);
+  });
+});
