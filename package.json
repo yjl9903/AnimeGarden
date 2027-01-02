@@ -29,7 +29,7 @@
     "preversion": "turbo run test:ci"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261217.1",
+    "@cloudflare/workers-types": "5.20261229.1",
     "@flydotio/dockerfile": "0.7.12",
     "@total-typescript/ts-reset": "0.6.1",
     "@types/better-sqlite3": "9.6.0",
@@ -37,17 +37,17 @@
     "@types/node": "26.6.12",
     "@vite-pwa/assets-generator": "2.0.0",
     "bumpp": "latest",
-    "cf": "1.2.0",
+    "cf": "1.4.0",
     "drizzle-kit": "0.31.11",
     "husky": "9.1.7",
     "prettier": "3.10.3",
-    "tsx": "4.23.16",
-    "turbo": "2.11.17",
+    "tsx": "4.23.18",
+    "turbo": "2.11.19",
     "typescript": "6.0.3",
     "unbuild": "3.6.1",
-    "vite": "8.4.5",
+    "vite": "8.4.6",
     "vitest": "5.1.2",
-    "wrangler": "4.176.2"
+    "wrangler": "4.177.0"
   },
   "packageManager": "pnpm@12.31.0",
   "engines": {
