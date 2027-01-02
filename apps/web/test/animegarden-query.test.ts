@@ -355,6 +355,18 @@ describe('resource list refresh and continuation', () => {
     expect(fetchResourcesFn).toHaveBeenCalledOnce();
   });
 
+  it('turns an undefined server function response into INVALID_RESPONSE', async () => {
+    const cache = client();
+    fetchResourcesFn.mockResolvedValueOnce(undefined);
+    const result = await loadResourceList(cache, filter);
+    expect(result.pages[0]).toMatchObject({
+      ok: false,
+      code: 'INVALID_RESPONSE',
+      resources: []
+    });
+    expect(fetchResourcesFn).toHaveBeenCalledOnce();
+  });
+
   it('continues using the resolved server filter rather than resolving names again', async () => {
     const cache = client();
     const input = { subject: 'a name' };

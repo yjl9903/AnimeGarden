@@ -112,4 +112,15 @@ describe('resources route loader', () => {
     });
     expect(fetchResourcesFn).toHaveBeenCalledOnce();
   });
+
+  it('handles an undefined server function response as a 500 error without throwing', async () => {
+    fetchResourcesFn.mockResolvedValueOnce(undefined);
+    const result = await loader({
+      context: { queryClient },
+      location: { href: 'https://animes.garden/resources?type=动画' }
+    });
+    expect(result.hasResults).toBe(false);
+    expect(setErrorResponse).toHaveBeenCalledWith(500);
+    expect(setCacheControl).not.toHaveBeenCalled();
+  });
 });

@@ -7,7 +7,12 @@ import { APP_HOST } from '~build/env';
 
 import Page from '~/pages/resources.($page)/route';
 import { buildResourcesPageHead } from '~/pages/resources.($page)/seo';
-import { loadResourceList, useResourceList, subjectQueryOptions } from '~/query';
+import {
+  invalidResourceResponse,
+  loadResourceList,
+  useResourceList,
+  subjectQueryOptions
+} from '~/query';
 import { getFeedURL, getTrackingError, serializeError } from '~/utils';
 import { toResourcesRouterSearch, type RouterSearch } from '~/utils/routes';
 import { ResponseCacheControl, setCacheControl, setErrorResponse } from '~/utils/response';
@@ -30,7 +35,7 @@ export const loader = async ({
       )
     )
   ]);
-  const data = infiniteData.pages[0];
+  const data = infiniteData.pages[0] ?? invalidResourceResponse();
 
   if (data.error) console.error(location.href, data.error);
   if (!data.ok) await setErrorResponse(500);

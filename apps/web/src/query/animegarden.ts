@@ -17,6 +17,7 @@ import {
   type PresetOptions
 } from '@animegarden/client';
 
+import { serializeError } from '~/utils/error';
 import { ResponseStaleTime } from '~/utils/response';
 import { track, type TrackPayload } from '~/utils/umami';
 
@@ -142,6 +143,19 @@ function nextResourceCursor(
   return { before, ids };
 }
 
+/** Fallback payload when the server function resolves without a serialized response. */
+export function invalidResourceResponse(): ResourceResponse {
+  return {
+    ok: false,
+    code: 'INVALID_RESPONSE' as const,
+    resources: [],
+    pagination: undefined,
+    filter: undefined,
+    timestamp: undefined,
+    error: serializeError(new Error('Invalid resource response'))
+  };
+}
+
 /** Fetch one API window. Only static previews truncate it before caching. */
 async function readResourceWindow(
   filter: ResourceFilter,
@@ -152,6 +166,7 @@ async function readResourceWindow(
 ): Promise<ResourceResponse> {
   const request = cursor ? { ...filter, before: new Date(cursor.before) } : filter;
   const data = await backend.fetchResourcesFn({ data: { filter: request, timeout }, signal });
+  if (!data) return invalidResourceResponse();
   if (!data.ok) return data;
 
   const rows = data.resources;
