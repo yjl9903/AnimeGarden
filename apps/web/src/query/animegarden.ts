@@ -17,6 +17,7 @@ import {
   type PresetOptions
 } from '@animegarden/client';
 
+import { serializeError } from '~/utils/error';
 import { ResponseStaleTime } from '~/utils/response';
 import { track, type TrackPayload } from '~/utils/umami';
 
@@ -78,7 +79,16 @@ export function timestampQueryOptions() {
   return queryOptions({
     queryKey: timestampQueryKey,
     queryFn: async ({ client, signal }) => {
-      const data = await backend.fetchTimestampFn({ signal });
+      const raw = await backend.fetchTimestampFn({ signal });
+      const data: TimestampResponse =
+        raw && typeof raw.ok === 'boolean'
+          ? raw
+          : {
+              ok: false,
+              code: 'INVALID_RESPONSE' as const,
+              timestamp: undefined,
+              error: serializeError(new Error('Invalid timestamp response payload'))
+            };
       if (data.ok) {
         // Do not interrupt an in-flight query or reset fresh lists just because the version advanced.
         if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
@@ -152,6 +162,17 @@ async function readResourceWindow(
 ): Promise<ResourceResponse> {
   const request = cursor ? { ...filter, before: new Date(cursor.before) } : filter;
   const data = await backend.fetchResourcesFn({ data: { filter: request, timeout }, signal });
+  if (!data || typeof data.ok !== 'boolean') {
+    return {
+      ok: false,
+      code: 'INVALID_RESPONSE' as const,
+      resources: [],
+      pagination: undefined,
+      filter: undefined,
+      timestamp: undefined,
+      error: serializeError(new Error('Invalid resources response payload'))
+    };
+  }
   if (!data.ok) return data;
 
   const rows = data.resources;
