@@ -16,6 +16,7 @@ vi.mock('~/utils/response', async (importOriginal) => ({
 
 import { loader as legacyPageLoader } from '../src/routes/resources/$page';
 import { Route as resourcesRoute, loader } from '../src/routes/resources/index';
+import { flattenResourcePages, resourcesListQueryOptions } from '../src/query/animegarden';
 
 const anchor = Date.parse('2026-07-01');
 let queryClient: QueryClient;
@@ -34,6 +35,36 @@ beforeEach(() => {
 afterEach(() => queryClient.clear());
 
 describe('resources route loader', () => {
+  it.each(['missing response', 'empty cache pages'])(
+    'keeps the requested filter and disables caching for %s',
+    async (scenario) => {
+      const filter = { types: ['动画'] };
+      const { queryKey } = resourcesListQueryOptions(filter);
+      if (scenario === 'empty cache pages') {
+        queryClient.setQueryData(queryKey, { pages: [], pageParams: [] });
+      } else {
+        fetchResourcesFn.mockResolvedValueOnce(undefined);
+      }
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await loader({
+          context: { queryClient },
+          location: { href: '/resources?type=动画' }
+        });
+        expect(result).toMatchObject({ hasResults: false, filter, requestedFilter: filter });
+        expect(setErrorResponse).toHaveBeenCalledWith(500);
+        expect(setCacheControl).not.toHaveBeenCalled();
+        expect(flattenResourcePages(queryClient.getQueryData(queryKey)!)).toMatchObject({
+          ok: false,
+          code: 'INVALID_RESPONSE',
+          resources: []
+        });
+      } finally {
+        log.mockRestore();
+      }
+    }
+  );
+
   it('uses filter-only loader dependencies', () => {
     expect(
       resourcesRoute.options.loaderDeps!({

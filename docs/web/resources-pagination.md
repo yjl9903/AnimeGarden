@@ -51,6 +51,8 @@ HTML 请求中，旧的有效 `/resources/:page` 链接以 308 跳转到 `/resou
 
 首页、Subject 和 iframe 在导航时刷新预览失败，会沿用相同筛选条件和 `limit` 下的上次成功结果。Query 保留刷新错误和原缓存时间，后续导航仍可重试。没有成功缓存时，页面沿用原有的错误处理逻辑，包括首页在周历可用时跳转到周历。
 
+资源查询和状态轮询遇到缺失的 server function 返回值或非布尔型 `ok` 时，按 `INVALID_RESPONSE` 处理。资源响应还需包含资源数组，成功时需有布尔型 `pagination.complete`。`/resources` 首批失败或缓存缺少首批时，保留请求筛选条件，SSR 返回 500 和 `no-store`。续查失败时保留原游标和未展示的资源，状态轮询失败时保留上次成功的时间戳。
+
 [列表尾部](../../apps/web/src/components/Resources/load-more.tsx) 只在空闲时观察，自动请求起点至少相隔一秒。离开观察区、切换筛选和卸载时清理等待任务。浏览器不支持 IntersectionObserver 时提供手动加载入口。
 
 Router 在站内导航时立即恢复滚动位置。这样从首页底部进入资源页或切换筛选时，新列表不会在平滑回顶过程中提前触发续查。浏览器返回仍恢复原来的阅读位置。

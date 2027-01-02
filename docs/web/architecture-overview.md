@@ -36,6 +36,8 @@ Header 的站内导航统一使用 TanStack Router `Link`，包括周历数据�
 
 页面 loader 通过 `src/query/` 的 TanStack Query options 预取数据，query 函数通过 TanStack Start `createServerFn()` 调用 `@animegarden/client`。远端资源数据不放入 TanStack Store；Store 只承载主题、收藏夹、搜索历史、fansub 偏好和 sidebar/UI 状态，并由 `createRouter()` 为每个 router 实例创建。
 
+代理直接返回普通 JSON 时，server function 可能返回 `undefined`。查询在读取结果或写入关联缓存前先检查响应。周历和可选条目资料缺失时按查询失败处理，多关键词搜索保留其他请求的匹配结果。条目页、资源详情和收藏夹页面缺少必要数据时抛出查询错误，只有明确的 `NOT_FOUND` 才按资源不存在处理。创建收藏夹未收到有效的 `hash` 时返回 `INVALID_RESPONSE`，不保存或分享链接。
+
 资源列表路由通过 `loaderDeps` 将规范化筛选条件纳入缓存标识。Header 预加载与切换分类、字幕组时按筛选条件隔离查询。资源列表使用 Infinite Query，首页、Subject 与 iframe 使用单批预览。详见 [Web 资源列表和无限滚动](./resources-pagination.md)。
 
 GET server function 和 SSR loader 的公开缓存头统一由 `src/utils/response.ts` 设置：timestamp、资源列表和 collection 页面使用 `public, max-age=30, s-maxage=60`，成功的详情响应（HTML、Markdown 和 server function）使用 `public, max-age=3600, s-maxage=86400`，客户端详情查询缓存 1 小时。关闭或恢复后，详情可见性随各层缓存正常刷新。Web 的 API 封装在列表、收藏夹和详情请求上附加 `internal=true`，从同一响应读取 `isDetailHidden`。HTML 和 Markdown 读取到隐藏状态时均返回通用 404。默认 API 响应省略此字段，公开 SDK 的请求选项和资源类型沿用原有定义。上游失败或 `ok: false` 时返回错误状态并设置 `Cache-Control: no-store`，避免浏览器或 CDN 缓存错误响应。

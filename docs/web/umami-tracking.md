@@ -199,6 +199,8 @@ Web 由 `vite.config.ts` 通过 `unplugin-analytics` 将标签写入 Umami 脚�
 | `error.render`          | 页面渲染错误 | `path`，`error` |
 | `error.fetch-resources` | 拉取资源失败 | `path`，`error` |
 
+`/resources` 首批失败时记录 `error.render`，已有列表的刷新或续查失败时记录 `error.fetch-resources`。`error` 保留错误名称和消息。缺失或异常的资源查询结果记为 `Error: Invalid response from fetchResourcesFn`，上游 HTTP 错误沿用 SDK 的 `AnimeGardenError` 和状态码，网络请求抛出的异常保留原始名称和消息。
+
 当前接入位置：
 
 - `src/pages/resources.($page)/Error.tsx`

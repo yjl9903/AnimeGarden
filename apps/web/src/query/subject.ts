@@ -97,7 +97,13 @@ const fetchCalendarFn = createServerFn({ method: 'GET' })
 export function calendarsQueryOptions() {
   return queryOptions({
     queryKey: ['api', 'calendars'] as const,
-    queryFn: ({ signal }) => fetchCalendarsFn({ signal }),
+    queryFn: async ({ signal }) => {
+      const resp = await fetchCalendarsFn({ signal });
+      if (typeof resp?.ok !== 'boolean' || !Array.isArray(resp.calendars)) {
+        return { ok: false, calendars: [] };
+      }
+      return resp;
+    },
     staleTime: ResponseStaleTime.Calendar
   });
 }
@@ -107,6 +113,10 @@ export function calendarQueryOptions(season?: string) {
     queryKey: ['api', 'calendar', season ?? 'latest'] as const,
     queryFn: async ({ signal, client }) => {
       const resp = await fetchCalendarFn({ data: { season }, signal });
+      // A plain JSON proxy response may have no Start result. Never seed a season from it.
+      if (typeof resp?.ok !== 'boolean' || !Array.isArray(resp.calendar)) {
+        return { ok: false, calendar: [], season };
+      }
       if (!season && resp.ok && resp.season) {
         client.setQueryData(['api', 'calendar', resp.season] as const, resp);
       }
@@ -157,7 +167,13 @@ const fetchSubjectFn = createServerFn({ method: 'GET' })
 export function subjectPageQueryOptions(subjectId: number) {
   return queryOptions({
     queryKey: ['api', 'subject-page', subjectId] as const,
-    queryFn: ({ signal }) => fetchSubjectFn({ data: { subjectId, checkVisibility: true }, signal }),
+    queryFn: async ({ signal }) => {
+      const resp = await fetchSubjectFn({ data: { subjectId, checkVisibility: true }, signal });
+      // A missing visibility check must not be cached as a 404.
+      if (resp?.ok === true && resp.subject) return resp;
+      if (resp?.ok === false && (resp.code === 'NOT_FOUND' || resp.error)) return resp;
+      throw new Error('Invalid response from fetchSubjectFn');
+    },
     staleTime: ResponseStaleTime.List
   });
 }
@@ -165,11 +181,22 @@ export function subjectPageQueryOptions(subjectId: number) {
 export function subjectQueryOptions(subjectId: number, externalSignal?: AbortSignal) {
   return queryOptions({
     queryKey: ['api', 'subject', subjectId] as const,
-    queryFn: ({ signal }) =>
-      fetchSubjectFn({
+    queryFn: async ({ signal }): Promise<SubjectResponse> => {
+      const resp = await fetchSubjectFn({
         data: { subjectId },
         signal: externalSignal ? AbortSignal.any([signal, externalSignal]) : signal
-      }),
+      });
+      // Metadata is optional on resource lists and in search inputs.
+      if (typeof resp?.ok !== 'boolean' || (resp.ok && !resp.subject)) {
+        return {
+          ok: false,
+          code: 'SERVER_ERROR',
+          subject: undefined,
+          error: { name: 'Error', message: 'Invalid response from fetchSubjectFn' }
+        };
+      }
+      return resp;
+    },
     staleTime: ResponseStaleTime.Subject
   });
 }
@@ -195,7 +222,8 @@ function subjectByNameQueryOptions(name: string, externalSignal?: AbortSignal) {
         data: name,
         signal: externalSignal ? AbortSignal.any([signal, externalSignal]) : signal
       });
-      seedSubjectQueries(client, resp.subject ? [resp.subject] : []);
+      if (resp?.ok !== true) return { ok: false, subject: undefined };
+      if (resp.subject) seedSubjectQueries(client, [resp.subject]);
       return resp;
     },
     staleTime: ResponseStaleTime.Subject
@@ -255,6 +283,7 @@ function subjectSearchKeywordQueryOptions(
         data: { keyword, limit },
         signal: externalSignal ? AbortSignal.any([signal, externalSignal]) : signal
       });
+      if (resp?.ok !== true || !Array.isArray(resp.subjects)) return { ok: false, subjects: [] };
       seedSubjectQueries(client, resp.subjects);
       return resp;
     },

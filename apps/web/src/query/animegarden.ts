@@ -17,6 +17,7 @@ import {
   type PresetOptions
 } from '@animegarden/client';
 
+import { serializeError } from '~/utils/error';
 import { ResponseStaleTime } from '~/utils/response';
 import { track, type TrackPayload } from '~/utils/umami';
 
@@ -78,7 +79,18 @@ export function timestampQueryOptions() {
   return queryOptions({
     queryKey: timestampQueryKey,
     queryFn: async ({ client, signal }) => {
-      const data = await backend.fetchTimestampFn({ signal });
+      const response = await backend.fetchTimestampFn({ signal });
+
+      const data =
+        typeof response?.ok === 'boolean'
+          ? response
+          : {
+              ok: false,
+              code: 'INVALID_RESPONSE' as const,
+              timestamp: undefined,
+              error: serializeError(new Error('Invalid response from fetchTimestampFn'))
+            };
+
       if (data.ok) {
         // Do not interrupt an in-flight query or reset fresh lists just because the version advanced.
         if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
@@ -152,6 +164,23 @@ async function readResourceWindow(
 ): Promise<ResourceResponse> {
   const request = cursor ? { ...filter, before: new Date(cursor.before) } : filter;
   const data = await backend.fetchResourcesFn({ data: { filter: request, timeout }, signal });
+
+  // Start can resolve without a result when a proxy returns plain JSON.
+  if (
+    typeof data?.ok !== 'boolean' ||
+    !Array.isArray(data.resources) ||
+    (data.ok && typeof data.pagination?.complete !== 'boolean')
+  ) {
+    return {
+      ok: false,
+      code: 'INVALID_RESPONSE',
+      resources: [],
+      pagination: undefined,
+      filter: undefined,
+      timestamp: undefined,
+      error: serializeError(new Error('Invalid response from fetchResourcesFn'))
+    };
+  }
   if (!data.ok) return data;
 
   const rows = data.resources;
@@ -250,6 +279,7 @@ export type ResourcePages = InfiniteData<ResourceBatch>;
 
 /** Serve complete local batches and the final short tail without another API call. */
 function nextResourceBatch(page: ResourceBatch): ResourceCursor | 'buffer' | undefined {
+  if (!page?.ok) return;
   if (page.buffered?.length && (page.buffered.length >= resourceBatchSize || !page.nextCursor)) {
     return 'buffer';
   }
@@ -363,8 +393,12 @@ export function resourcesListQueryOptions(
             signal
           );
           if (!data.ok) {
-            if (pageParam || first?.ok)
-              throw new Error(data.error?.message ?? 'Failed to load resources.');
+            if (pageParam || first?.ok) {
+              // Keep the upstream error name for tracking while Query retains the existing pages.
+              const error = new Error(data.error?.message ?? 'Failed to load resources.');
+              if (data.error?.name) error.name = data.error.name;
+              throw error;
+            }
             return data;
           }
           // Advance past all fetched rows, including those reserved for later scrolls.
@@ -390,7 +424,19 @@ export function resourcesListQueryOptions(
 
 /** Continuations only append successful batches and never replace the original user filter. */
 export function flattenResourcePages(data: ResourcePages) {
-  const { buffered: _buffered, nextCursor: _cursor, ...first } = data.pages[0]!;
+  if (!data.pages[0]) {
+    return {
+      ok: false,
+      code: 'INVALID_RESPONSE',
+      resources: [],
+      pagination: undefined,
+      filter: undefined,
+      timestamp: undefined,
+      error: serializeError(new Error('Missing cached resource batch.'))
+    } satisfies ResourceResponse;
+  }
+
+  const { buffered: _buffered, nextCursor: _cursor, ...first } = data.pages[0];
   return {
     ...first,
     resources: data.pages.flatMap((page) => page.resources),
@@ -404,8 +450,14 @@ export function flattenResourcePages(data: ResourcePages) {
 export function resourceDetailQueryOptions(provider: string, providerId: string) {
   return queryOptions({
     queryKey: ['api', 'detail', provider, providerId] as const,
-    queryFn: ({ signal }) =>
-      backend.fetchResourceDetailFn({ data: { provider, providerId }, signal }),
+    queryFn: async ({ signal }) => {
+      const data = await backend.fetchResourceDetailFn({ data: { provider, providerId }, signal });
+      // Leave missing results retryable and preserve explicit NOT_FOUND responses.
+      if (typeof data?.ok !== 'boolean' || (data.ok && !data.resource)) {
+        throw new Error('Invalid response from fetchResourceDetailFn');
+      }
+      return data;
+    },
     staleTime: ResponseStaleTime.Detail
   });
 }
@@ -416,7 +468,19 @@ export function resourceDetailQueryOptions(provider: string, providerId: string)
 export function collectionQueryOptions(hash: string) {
   return queryOptions({
     queryKey: ['api', 'collection', hash] as const,
-    queryFn: ({ signal }) => backend.fetchCollectionFn({ data: hash, signal }),
+    queryFn: async ({ signal }) => {
+      const data = await backend.fetchCollectionFn({ data: hash, signal });
+      if (
+        typeof data?.ok !== 'boolean' ||
+        (data.ok &&
+          (!Array.isArray(data.filters) ||
+            !Array.isArray(data.results) ||
+            data.results.length > data.filters.length))
+      ) {
+        throw new Error('Invalid response from fetchCollectionFn');
+      }
+      return data;
+    },
     staleTime: ResponseStaleTime.List
   });
 }
@@ -425,6 +489,20 @@ export function collectionQueryOptions(hash: string) {
 export function generateCollectionMutationOptions() {
   return mutationOptions({
     mutationKey: ['api', 'collection'] as const,
-    mutationFn: (collection: Collection<true>) => backend.generateCollectionFn({ data: collection })
+    mutationFn: async (collection: Collection<true>) => {
+      const data = await backend.generateCollectionFn({ data: collection });
+      // The sidebar only persists a hash and builds a share link on success.
+      if (
+        typeof data?.ok !== 'boolean' ||
+        (data.ok && (typeof data.hash !== 'string' || !data.hash.trim()))
+      ) {
+        return {
+          ok: false,
+          code: 'INVALID_RESPONSE',
+          error: serializeError(new Error('Invalid response from generateCollectionFn'))
+        } as const;
+      }
+      return data;
+    }
   });
 }

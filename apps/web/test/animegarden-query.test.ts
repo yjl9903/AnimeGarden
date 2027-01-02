@@ -23,6 +23,7 @@ import {
   timestampQueryKey,
   timestampQueryOptions
 } from '../src/query/animegarden';
+import { getTrackingError } from '../src/utils/error';
 
 const A = Date.parse('2026-07-01');
 const B = A + 1000;
@@ -80,6 +81,24 @@ afterEach(() => {
 });
 
 describe('provider status', () => {
+  it('handles missing status results without losing the last successful timestamp', async () => {
+    const cache = client();
+    const options = { ...timestampQueryOptions(), staleTime: 0 };
+    fetchTimestampFn
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ ok: true, timestamp: new Date(B) })
+      .mockResolvedValueOnce({ ok: 'false' });
+
+    await expect(cache.query(options)).resolves.toMatchObject({
+      ok: false,
+      code: 'INVALID_RESPONSE',
+      timestamp: undefined
+    });
+    const previous = await cache.query(options);
+    await expect(cache.query(options)).rejects.toThrow('fetchTimestampFn');
+    expect(cache.getQueryData(options.queryKey)).toBe(previous);
+  });
+
   it('does not confuse a resource request time with a provider update', async () => {
     const cache = client();
     fetchResourcesFn.mockResolvedValueOnce(batch());
@@ -121,6 +140,25 @@ function mockResourceWindow(times: number[]) {
 }
 
 describe('resource preview navigation', () => {
+  it.each([undefined, null, { ok: 'true' }, { ok: true, resources: [] }])(
+    'returns a usable failure for an invalid server function result %j',
+    async (response) => {
+      fetchResourcesFn.mockResolvedValueOnce(response);
+      await expect(loadResourcePreview(client(), filter)).resolves.toMatchObject({
+        ok: false,
+        code: 'INVALID_RESPONSE',
+        resources: [],
+        filter: undefined,
+        pagination: undefined,
+        timestamp: undefined,
+        error: {
+          name: 'Error',
+          message: expect.stringContaining('fetchResourcesFn')
+        }
+      });
+    }
+  );
+
   it('retries a failed refresh and replaces the cached preview on recovery', async () => {
     const cache = client();
     const input = { ...filter, limit: 30 };
@@ -204,15 +242,18 @@ describe('client-side resource cursors', () => {
     ]);
   });
 
-  it('retains the buffered tail after a failed continuation until retry succeeds', async () => {
+  it('retains the buffered tail and reports the source of a missing continuation', async () => {
     const cache = client();
     mockResourceWindow(Array.from({ length: 130 }, (_, i) => A - i));
     await loadResourceList(cache, filter);
     await fetchNextResourcePage(cache, filter);
     await fetchNextResourcePage(cache, filter);
-    fetchResourcesFn.mockResolvedValueOnce({ ok: false, error: { message: 'offline' } });
+    fetchResourcesFn.mockResolvedValueOnce(undefined);
     const failed = await fetchNextResourcePage(cache, filter);
     expect(failed.isFetchNextPageError).toBe(true);
+    expect(getTrackingError(failed.error ?? undefined, 'fallback')).toBe(
+      'Error: Invalid response from fetchResourcesFn'
+    );
     expect(flattenResourcePages(failed.data!).resources).toHaveLength(90);
     const retry = await fetchNextResourcePage(cache, filter);
     expect(flattenResourcePages(retry.data!).resources.map((row) => row.id)).toEqual(
@@ -376,7 +417,7 @@ describe('resource list refresh and continuation', () => {
     expect(fetchResourcesFn).toHaveBeenCalledOnce();
   });
 
-  it('retains all pages on failed refreshes', async () => {
+  it('retains all pages and the upstream error on a failed refresh', async () => {
     const cache = client();
     fetchResourcesFn.mockResolvedValueOnce(batch(A, next)).mockResolvedValueOnce(batch(A));
     await loadResourceList(cache, filter);
@@ -384,10 +425,16 @@ describe('resource list refresh and continuation', () => {
     const before = cache.getQueryData(options.queryKey);
     fetchResourcesFn.mockResolvedValueOnce({
       ok: false,
-      error: { message: 'offline' },
+      code: 'SERVER_ERROR',
+      error: { name: 'AnimeGardenError', message: '502 Bad Gateway' },
       resources: []
     });
-    await expect(cache.infiniteQuery({ ...options, staleTime: 0 })).rejects.toThrow('offline');
+    await expect(cache.infiniteQuery({ ...options, staleTime: 0 })).rejects.toThrow(
+      '502 Bad Gateway'
+    );
+    expect(
+      getTrackingError(cache.getQueryState(options.queryKey)?.error ?? undefined, 'fallback')
+    ).toBe('AnimeGardenError: 502 Bad Gateway');
     expect(cache.getQueryData(options.queryKey)).toBe(before);
   });
 
